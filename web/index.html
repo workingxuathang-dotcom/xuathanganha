@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kho TP-BTP</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<style id="page-style"></style>
+</head>
+<body>
+
+<main id="notice" class="center" hidden>
+  <div class="card">
+    <h1 id="notice-title"></h1>
+    <div id="notice-body"></div>
+  </div>
+</main>
+
+<main id="login" class="center" hidden>
+  <form id="login-form" class="card">
+    <h1>Kho TP-BTP</h1>
+    <p class="muted">Đăng nhập bằng tài khoản được cấp.</p>
+    <label class="f"><span>Email</span><input type="email" name="email" autocomplete="username" required></label>
+    <label class="f"><span>Mật khẩu</span><input type="password" name="password" autocomplete="current-password" required></label>
+    <p class="error" role="alert"></p>
+    <button class="btn primary" type="submit">Đăng nhập</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <!-- Left sidebar: the modules and their screens, built from MODULES in app.js. On a phone it is a drawer opened by the menu button. -->
+  <aside class="side" id="side" aria-label="Thanh bên">
+    <div class="side-head">
+      <span class="brand">Kho TP-BTP</span>
+      <button class="side-btn" id="side-mini" type="button" aria-controls="side"></button>
+    </div>
+    <nav class="side-nav" aria-label="Chức năng"></nav>
+  </aside>
+  <div class="side-backdrop" hidden></div>
+
+  <main class="main">
+  <header class="topbar">
+    <button class="side-btn menu" id="side-open" type="button" aria-controls="side" aria-expanded="false" aria-label="Mở menu chức năng" title="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <p class="crumb" id="crumb"></p>
+    <fieldset class="so">
+      <legend>Sổ</legend>
+      <label><input type="radio" name="loai" value="XCT"><span>Xuất công trình</span></label>
+      <label><input type="radio" name="loai" value="DC"><span>Điều chuyển</span></label>
+      <label><input type="radio" name="loai" value="GCN"><span>Gia công ngoài</span></label>
+    </fieldset>
+    <div class="user"><span id="user-email"></span><button class="btn on-dark" id="logout" type="button">Đăng xuất</button></div>
+  </header>
+
+  <section class="panel" id="panel-lsx" aria-labelledby="tab-lsx" hidden></section>
+  <section class="panel" id="panel-bg" aria-labelledby="tab-bg" hidden></section>
+  <section class="panel" id="panel-xk" aria-labelledby="tab-xk" hidden></section>
+
+  <section class="panel" id="panel-phieu" aria-labelledby="tab-phieu" hidden>
+    <form class="toolbar no-print" data-print="phieu">
+      <label class="f"><span>Số PXK</span><input name="key" required autocomplete="off"></label>
+      <button class="btn primary" type="submit">Xem phiếu</button>
+      <button class="btn" type="button" data-act="print" disabled>In</button>
+    </form>
+    <p class="status no-print" role="status"></p>
+    <div class="sheet-wrap"><div class="sheet landscape" id="sheet-phieu"></div></div>
+  </section>
+
+  <section class="panel" id="panel-bangke" aria-labelledby="tab-bangke" hidden>
+    <form class="toolbar no-print" data-print="bangke">
+      <label class="f"><span>Tham chiếu</span><input name="key" required autocomplete="off"></label>
+      <button class="btn primary" type="submit">Xem bảng kê</button>
+      <button class="btn" type="button" data-act="print" disabled>In</button>
+    </form>
+    <p class="status no-print" role="status"></p>
+    <div class="sheet-wrap"><div class="sheet portrait" id="sheet-bangke"></div></div>
+  </section>
+
+  <section class="panel" id="panel-baocao" aria-labelledby="tab-baocao" hidden></section>
+  </main>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<!-- Charts of Báo cáo > Tổng quan only; the app works without it (pinned file, sha384 computed from the downloaded file). -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous"></script>
+<script src="app.js"></script>
+</body>
+</html>
