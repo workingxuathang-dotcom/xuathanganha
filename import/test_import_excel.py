@@ -1,7 +1,9 @@
 import contextlib
 import datetime as dt
 import io
+import sys
 import unittest
+from unittest import mock
 
 from openpyxl.utils import column_index_from_string
 
@@ -189,22 +191,57 @@ class InsertTests(unittest.TestCase):
             ie.insert('u', {}, 'GCN', 'xuat_kho', [{}] * 2500)
         msg = str(cm.exception.code)
         self.assertEqual(self.calls, [1000, 1000])  # batch 3 never sent, batch 2 not retried
-        for part in ('loai=GCN', 'table=xuat_kho', 'batch=2', 'HTTP 500', 'chạy lại với --replace --loai GCN'):
+        for part in ('loai=GCN', 'table=xuat_kho', 'batch=2', 'HTTP 500', 'partly imported'):
             self.assertIn(part, msg)
+        self.assertNotIn('--replace', msg)
 
 
-class ConfirmReplaceTests(unittest.TestCase):
-    have = {'lenh_sx': 5, 'ban_giao': 5, 'xuat_kho': 3}
+class MainTests(unittest.TestCase):
+    data = {'lenh_sx': [{'loai': 'DC', 'ma_stt': 'T0001', 'ten_mat_hang': 'Dầm thép'}], 'ban_giao': [], 'xuat_kho': []}
 
-    def test_typing_loai_confirms(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(ie.confirm_replace('GCN', self.have, ask=lambda _: ' GCN '))
+    def run_main(self, *argv, stdout=None):
+        with mock.patch.object(sys, 'argv', ['import_excel.py', *argv]), \
+                mock.patch.object(ie, 'read_workbook', lambda loai, path: self.data), \
+                mock.patch.object(sys, 'stdout', stdout or io.StringIO()):
+            ie.main()
 
-    def test_anything_else_skips(self):
-        for answer in ('', 'y', 'gcn', 'XCT'):
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.assertFalse(ie.confirm_replace('GCN', self.have, ask=lambda _: answer))
+    def test_replace_option_is_gone(self):
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
+            self.run_main('--replace', '--dry-run')
+        self.assertEqual(cm.exception.code, 2)
+        self.assertFalse(hasattr(ie, 'confirm_replace') or hasattr(ie, 'delete_loai'))
+
+    def test_dry_run_to_cp1252_stdout_does_not_crash(self):
+        out = io.TextIOWrapper(io.BytesIO(), encoding='cp1252')
+        self.run_main('--dry-run', '--loai', 'DC', stdout=out)
+        out.flush()
+        self.assertIn('Điều chuyển', out.buffer.getvalue().decode('utf-8'))
+
+    def test_loai_with_rows_is_skipped_without_writes(self):
+        calls = []
+
+        def http(method, url, headers, body=None):
+            calls.append(method)
+            if '/auth/' in url:
+                return {}, b'{"access_token": "tok"}'
+            return {'Content-Range': '0-0/7'}, b'[]'
+        out = io.StringIO()
+        with mock.patch.object(ie, 'http', http), mock.patch('builtins.input', lambda _: 'a@b.c'), \
+                mock.patch.dict('os.environ', {'SUPABASE_PASSWORD': 'pw'}):
+            self.run_main('--loai', 'DC', stdout=out)
+        self.assertEqual(set(calls), {'POST', 'GET'})
+        self.assertEqual(calls.count('POST'), 1)  # sign-in only, no insert, no DELETE
+        self.assertIn('SKIP DC', out.getvalue())
+        self.assertNotIn('--replace', out.getvalue())
 
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_convert_uppercases_ma_stt():
+    # migration 006 rejects lower-case or padded Mã STT, so the importer must send it normalised
+    import import_excel as ie
+    spec = ('Lenh SX (NM)', 3, [('ma_stt', 'A', 'text')])
+    rec = ie.convert('XCT', spec, 3, (' t0001 ',))
+    assert rec['ma_stt'] == 'T0001'

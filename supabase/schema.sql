@@ -1,4 +1,5 @@
 -- Cấu kiện TP-BTP: schema for Supabase (Postgres).
+-- Applied migrations are frozen; every change is a new numbered file mirrored here. (Mirrors up to 006.)
 -- One "loai" per original Excel file: XCT = Xuất công trình, DC = Điều chuyển, GCN = Gia công ngoài.
 -- Tables keep only the input columns of each sheet; looked-up columns (INDEX/MATCH by Mã STT in Excel)
 -- come from views that join lenh_sx.
@@ -24,7 +25,12 @@ create table public.lenh_sx (
   trong_luong_rieng numeric,                -- R
   tong_khoi_luong   numeric,                -- S (stored as entered in Excel)
   ghi_chu           text,                   -- T
-  unique (loai, ma_stt)
+  unique (loai, ma_stt),
+  -- 006 added these NOT VALID in production (lenh_sx id 3959, T2775, holds old negative values from Excel).
+  constraint lenh_sx_ma_stt_chuan check (ma_stt = upper(btrim(ma_stt)) and ma_stt <> ''),
+  constraint lenh_sx_so_luong_khong_am check (so_luong >= 0),
+  constraint lenh_sx_trong_luong_rieng_khong_am check (trong_luong_rieng >= 0),
+  constraint lenh_sx_tong_khoi_luong_khong_am check (tong_khoi_luong >= 0)
 );
 
 create table public.ban_giao (
@@ -37,9 +43,10 @@ create table public.ban_giao (
   muc_dich       text,                      -- U
   nguoi_giao     text,                      -- V
   nguoi_nhan     text,                      -- W
-  foreign key (loai, ma_stt) references public.lenh_sx (loai, ma_stt) on update cascade
+  foreign key (loai, ma_stt) references public.lenh_sx (loai, ma_stt) on update cascade,
+  constraint ban_giao_ma_stt_chuan check (ma_stt = upper(btrim(ma_stt)) and ma_stt <> '')
 );
-create index on public.ban_giao (loai, ma_stt);
+create unique index ban_giao_loai_ma_stt_key on public.ban_giao (loai, ma_stt); -- one Bàn giao row per Mã STT
 
 create table public.xuat_kho (
   id                 bigint generated always as identity primary key,
@@ -60,7 +67,10 @@ create table public.xuat_kho (
   bao_ve             text,                  -- AB
   thu_kho            text,                  -- AC
   ghi_chu_2          text,                  -- AD
-  foreign key (loai, ma_stt) references public.lenh_sx (loai, ma_stt) on update cascade
+  client_id          uuid not null default gen_random_uuid()  -- set by the app so a retried insert is not saved twice
+                     constraint xuat_kho_client_id_key unique,
+  foreign key (loai, ma_stt) references public.lenh_sx (loai, ma_stt) on update cascade,
+  constraint xuat_kho_ma_stt_chuan check (ma_stt = upper(btrim(ma_stt)) and ma_stt <> '')
 );
 create index on public.xuat_kho (loai, ma_stt);
 create index on public.xuat_kho (loai, so_pxk);
@@ -110,19 +120,26 @@ language sql stable security invoker set search_path = '' as $$
   order by x.id;
 $$;
 
--- Only signed-in users can read or write.
+-- Only signed-in, non-anonymous users can read or write.
 alter table public.lenh_sx  enable row level security;
 alter table public.ban_giao enable row level security;
 alter table public.xuat_kho enable row level security;
-create policy "authenticated all" on public.lenh_sx  for all to authenticated using (true) with check (true);
-create policy "authenticated all" on public.ban_giao for all to authenticated using (true) with check (true);
-create policy "authenticated all" on public.xuat_kho for all to authenticated using (true) with check (true);
+create policy "authenticated all" on public.lenh_sx for all to authenticated
+  using      ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false)
+  with check ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false);
+create policy "authenticated all" on public.ban_giao for all to authenticated
+  using      ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false)
+  with check ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false);
+create policy "authenticated all" on public.xuat_kho for all to authenticated
+  using      ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false)
+  with check ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false);
 revoke all on public.lenh_sx, public.ban_giao, public.xuat_kho, public.v_ban_giao, public.v_xuat_kho from anon;
 revoke execute on function public.phieu_xuat_kho(text, text) from anon, public;
 grant execute on function public.phieu_xuat_kho(text, text) to authenticated;
 -- This project does not auto-grant new tables to API roles: grant explicitly.
 grant select, insert, update, delete on public.lenh_sx, public.ban_giao, public.xuat_kho to authenticated;
 grant select on public.v_ban_giao, public.v_xuat_kho to authenticated;
+grant select on public.v_xuat_kho to service_role;
 
 -- ===== Reports (Báo cáo tab), same as 004_bao_cao_tat_ca.sql (without its drops) =====
 -- 004: reports over all three sổ at once (p_loai null = Tất cả), with the sổ (loai) in the output.
@@ -236,4 +253,48 @@ revoke execute on function public.bc_tinh_hinh(text, text, text, boolean, text),
   public.bc_phieu(text, date, date, text), public.bc_theo_thang(text, int) from anon, public;
 grant execute on function public.bc_tinh_hinh(text, text, text, boolean, text), public.bc_xuat_theo_ngay(text, date, date, text),
   public.bc_phieu(text, date, date, text), public.bc_theo_thang(text, int) to authenticated;
+
+-- ===== Audit log (006): every UPDATE / DELETE on the 3 tables; inserts are not logged =====
+create table public.audit_log (
+  id     bigint generated always as identity primary key,
+  at     timestamptz not null default now(),
+  uid    uuid,
+  email  text,
+  tbl    text not null,
+  op     text not null,
+  row_id bigint,
+  old    jsonb,
+  new    jsonb
+);
+create index audit_log_tbl_row_id_idx on public.audit_log (tbl, row_id);
+create index audit_log_at_idx on public.audit_log (at);
+alter table public.audit_log enable row level security;
+create policy "authenticated read" on public.audit_log for select to authenticated
+  using ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false);
+revoke all on public.audit_log from anon, authenticated, public;
+grant select on public.audit_log to authenticated;
+
+-- Security definer (users cannot insert into audit_log), so kept out of the API-exposed schema.
+-- A trigger needs neither EXECUTE on its function nor USAGE on its schema from the user who fires it.
+create schema private;
+revoke all on schema private from public, anon, authenticated;
+
+create function private.audit_row()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and old is not distinct from new then
+    return null; -- nothing changed
+  end if;
+  insert into public.audit_log (uid, email, tbl, op, row_id, old, new)
+  values (auth.uid(), auth.jwt()->>'email', tg_table_name, tg_op, old.id,
+          to_jsonb(old), case when tg_op = 'UPDATE' then to_jsonb(new) end);
+  return null; -- AFTER trigger: return value ignored
+end;
+$$;
+revoke execute on function private.audit_row() from public, anon, authenticated;
+
+create trigger audit_row after update or delete on public.lenh_sx  for each row execute function private.audit_row();
+create trigger audit_row after update or delete on public.ban_giao for each row execute function private.audit_row();
+create trigger audit_row after update or delete on public.xuat_kho for each row execute function private.audit_row();
 

@@ -53,7 +53,7 @@ function viErr(e) {
   }
   if (code === '23505') return 'Mã STT này đã có trong sổ. Mỗi Mã STT chỉ dùng một lần.';
   if (code === '23502') return 'Thiếu dữ liệu bắt buộc (Mã STT).';
-  if (code === '23514') return 'Giá trị không hợp lệ cho sổ này.';
+  if (code === '23514') return 'Giá trị không hợp lệ: số lượng, trọng lượng không được âm; Mã STT phải viết hoa, không có khoảng trắng.';
   if (/^22/.test(code || '')) return 'Có ô sai định dạng (số hoặc ngày). Kiểm tra lại rồi lưu.';
   if (code === '42501' || /row-level security|permission denied/i.test(m)) return 'Không có quyền thực hiện. Hãy đăng nhập lại.';
   if (/JWT|expired/i.test(m)) return 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.';

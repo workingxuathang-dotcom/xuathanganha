@@ -1,6 +1,7 @@
 """Load the 3 Cấu kiện workbooks into Supabase tables lenh_sx, ban_giao, xuat_kho.
 
-python import_excel.py [--loai XCT DC GCN] [--dry-run] [--replace] [--url URL] [--key ANON_KEY]
+Usage: python import_excel.py [--loai XCT DC GCN] [--dry-run] [--url URL] [--key ANON_KEY]
+signs in (password from env SUPABASE_PASSWORD or a prompt) and inserts each loai, skipping any loai that already has rows.
 """
 import argparse
 import datetime as dt
@@ -115,12 +116,14 @@ def convert(loai, spec, rownum, row):
         where = f'{loai} {sheet} row {rownum} col {c}'
         rec[field] = (to_date(v, where) if kind == 'date' else to_num(v, where) if kind == 'num'
                       else to_len_text(v) if kind == 'lentext' else to_text(v))
+    if rec.get('ma_stt'):
+        rec['ma_stt'] = rec['ma_stt'].upper()  # the DB requires upper-case, trimmed Mã STT (migration 006)
     return rec
 
 
 def select_rows(loai, lenh, bg, xk):
     """lenh/bg/xk: lists of (sheet row number, row tuple). Returns {table: [records]} in sheet order."""
-    stt = lambda row, c: to_text(cell(row, c))
+    stt = lambda row, c: (to_text(cell(row, c)) or '').upper() or None
     xk = [(n, r) for n, r in xk if stt(r, 'K') and any_value(r, XK_DATA)]
     all_lenh = {stt(r, 'K') for _, r in lenh}
     for n, r in xk:
@@ -180,18 +183,6 @@ def count(url, auth, table, loai):
     return int(headers['Content-Range'].split('/')[-1])
 
 
-def confirm_replace(loai, have, ask=input):
-    print(f'  {loai} already in the database: ' + ', '.join(f'{t}={n}' for t, n in have.items()))
-    print('  --replace DELETES ALL these rows, including rows entered in the web app.')
-    return ask(f'  Type {loai} to delete and re-import, anything else to skip: ').strip() == loai
-
-
-def delete_loai(url, auth, loai, have):
-    for table in reversed(TABLES):  # xuat_kho, ban_giao, lenh_sx
-        http('DELETE', f'{url}/rest/v1/{table}?loai=eq.{loai}', {**auth, 'Prefer': 'return=minimal'})
-        print(f'  deleted {have[table]} rows from {table} (loai={loai})')
-
-
 def insert(url, auth, loai, table, rows):
     for i, chunk in enumerate(batches(rows), 1):
         try:  # no retry: a batch that timed out may still have been saved, retrying could duplicate rows
@@ -199,18 +190,23 @@ def insert(url, auth, loai, table, rows):
         except (RuntimeError, OSError) as e:
             sys.exit(f'\nFAILED loai={loai} table={table} batch={i} (rows {(i - 1) * BATCH + 1}-'
                      f'{(i - 1) * BATCH + len(chunk)}): {e}\n'
-                     f'{loai} is now partly imported: chạy lại với --replace --loai {loai}')
+                     f'{loai} is now partly imported (a re-run skips it because it has rows): fix it in Supabase by hand')
         print(f'  {table}: {min(i * BATCH, len(rows))}/{len(rows)}', end='\r')
     print()
 
 
+def utf8_output():
+    """Vietnamese text must not crash when output is redirected on Windows (cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8')
+
+
 def main():
+    utf8_output()
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--loai', nargs='+', choices=list(FILES), default=list(FILES))
     p.add_argument('--dry-run', action='store_true', help='parse and filter only, no network')
-    p.add_argument('--replace', action='store_true',
-                   help='DELETE ALL rows of each chosen loai in all 3 tables, including rows entered in the '
-                        'web app, then re-import (meant for the first migration; asks you to type the loai)')
     p.add_argument('--url', default=DEFAULT_URL)
     p.add_argument('--key', default=os.environ.get('SUPABASE_ANON_KEY') or DEFAULT_KEY)
     args = p.parse_args()
@@ -236,14 +232,8 @@ def main():
             continue
         have = {t: count(url, auth, t, loai) for t in TABLES}
         if any(have.values()):
-            if not args.replace:
-                print(f'  SKIP {loai}: already has rows ' + ', '.join(f'{t}={n}' for t, n in have.items())
-                      + ' (use --replace)')
-                continue
-            if not confirm_replace(loai, have):
-                print(f'  SKIP {loai}: not confirmed')
-                continue
-            delete_loai(url, auth, loai, have)
+            print(f'  SKIP {loai}: already has rows ' + ', '.join(f'{t}={n}' for t, n in have.items()))
+            continue
         for table in TABLES:
             insert(url, auth, loai, table, data[table])
         done[loai] = {t: len(data[t]) for t in TABLES}
