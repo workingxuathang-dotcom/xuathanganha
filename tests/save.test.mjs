@@ -178,7 +178,7 @@ await ev(`document.getElementById('dlg').close()`);
 await ev(`toast('');cfg.upd={data:[],error:null};openForm('lsx',state.lists.lsx.rows[0])`); await idle();
 n0 = await ev(`qlog.filter(s=>s.includes('range')).length`);
 await ev(`document.querySelector('#dlg form').requestSubmit()`); await idle();
-ok('Sửa when the update changes no row: error, no "Đã lưu thay đổi", list reloaded', (await ev(`document.querySelector('#dlg .error').textContent`)) === 'Dòng này không còn trong sổ (có thể vừa bị xóa). Danh sách sẽ được tải lại.' &&
+ok('Sửa when the update changes no row: error, no "Đã lưu thay đổi", list reloaded', (await ev(`document.querySelector('#dlg .error').textContent`)) === 'Dòng này vừa được người khác sửa hoặc xóa. Danh sách đã tải lại, hãy mở Sửa lại.' &&
   (await ev(`document.getElementById('toast').textContent`)) === '' && (await ev(`qlog.filter(s=>s.includes('range')).length`)) > n0, await ev(`document.querySelector('#dlg .error').textContent`));
 await ev(`cfg.upd=null;document.getElementById('dlg').close()`);
 

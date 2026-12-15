@@ -29,7 +29,8 @@ function addRow(key, init, after) {
     v.cols.filter(x => x.list).map(x => {
       if (!x.e) return '<td class="ro' + (x.t === 'num' ? ' n' : '') + '" data-k="' + x.k + '"></td>';
       const attrs = IN_ATTRS[x.t] || 'type="text" autocomplete="off"';
-      return '<td class="in"><input name="' + x.k + '" ' + attrs + ' value="' + esc(x.t === 'date' ? vnDate(init[x.k]) : init[x.k]) + '" aria-label="' + esc(x.l) + ' (dòng mới)"></td>';
+      const hint = key === 'xk' && x.k === 'so_pxk' ? ' placeholder="Tự cấp khi lưu"' : ''; // empty = a new phiếu, numbered by the database
+      return '<td class="in"><input name="' + x.k + '" ' + attrs + hint + ' value="' + esc(x.t === 'date' ? vnDate(init[x.k]) : init[x.k]) + '" aria-label="' + esc(x.l) + ' (dòng mới)"></td>';
     }).join('');
   const empty = $('td.empty', tb);
   if (empty) dropRow(empty.parentElement);
@@ -52,10 +53,19 @@ function seedStt(key, tr) {
   s.nextNum.then(n => {
     const stt = $('[name=ma_stt]', tr);
     if (!tr.isConnected || stt.value) return;
-    const used = new Set(addRows(key).map(r => normStt($('[name=ma_stt]', r).value)));
-    while (used.has(fmtT(n))) n++;
-    stt.value = fmtT(n);
+    const used = new Set(addRows(key).map(r => normStt($('[name=ma_stt]', r).value))), held = heldElsewhere(key, 'ma_stt');
+    while (used.has(fmtT(n)) || held.has(fmtT(n))) n++;
+    stt.value = tr.dataset.seeded = fmtT(n); // seeded: still this value = never typed over, so a collision may renumber it
   }).catch(() => {});
+}
+
+// A Lệnh SX save hit a duplicate Mã STT (someone else saved first): forget the counter and give the automatic codes new
+// numbers. A typed or pasted code is never changed. Returns whether any row was renumbered.
+function reseedStt(key) {
+  state.lists[key].nextNum = null;
+  const auto = addRows(key).filter(tr => tr.dataset.seeded && normStt($('[name=ma_stt]', tr).value) === tr.dataset.seeded);
+  auto.forEach(tr => { $('[name=ma_stt]', tr).value = ''; seedStt(key, tr); });
+  return auto.length > 0;
 }
 
 function updateBar(key) {
@@ -225,6 +235,7 @@ async function saveAddRow(key, tr) {
   const next = {};
   if (key === 'xk') XK_COPY.forEach(k => { next[k] = saved[0][k]; });
   focusRow(key, addRow(key, next)); // single-row continuous entry
+  if (s.issued) $('.status', p).textContent = pxkMsg(s.issued); // addRow's typing hint must not hide the phiếu number
 }
 
 // "Lưu tất cả". Clicked while a row is being saved: it runs right after that save (see saveAddRow).
@@ -240,18 +251,61 @@ const LOST = 'Mất kết nối khi lưu; có thể đã lưu. Bấm Lưu lại:
 // xuat_kho.client_id for a row's content. memo: { sig, cid } (a row's dataset, or one entry of the bulk dialog).
 // Sent again unchanged: same id, so a write that did commit is not added twice. Edited since: a new id, so the
 // edited line is saved (a duplicate the user was warned about) instead of being dropped as "already there".
+// A placeholder Số PXK ('#uuid', new on every request) is a constant here: otherwise every retry would look edited.
 function clientId(memo, data) {
-  const sig = JSON.stringify(data);
+  const sig = JSON.stringify(isPh(data.so_pxk) ? { ...data, so_pxk: '#' } : data);
   if (memo.sig !== sig) { memo.sig = sig; memo.cid = uuid(); }
   return memo.cid;
 }
+
+// ---------- Số PXK issued by the database ----------
+// An empty Số PXK = a new phiếu: every empty line of ONE save sends the same '#uuid' and the database swaps it for AH26/12-150.
+// A placeholder is valid in that one request only; later lines of the phiếu must carry the real number.
+const isPh = s => typeof s === 'string' && s[0] === '#';
+const myPxk = new Set(); // loai|Số PXK this tab already saved: more lines of that phiếu never ask again
+const pxkMsg = ({ so, n }) => 'Đã lưu ' + n + ' dòng vào phiếu ' + so;
+function newPhieu(rows) { const ph = '#' + uuid(); rows.forEach(r => { if (!r.so_pxk) r.so_pxk = ph; }); }
+
+// Typed Số PXK (not issued, not saved by this tab) that already has lines in this sổ: ask once per number. Lines of this
+// very save (a retry after a lost answer) do not count. false = the user said No.
+async function pxkJoinOk(loai, rows) {
+  const mine = new Set(rows.map(r => r.client_id));
+  const want = [...new Set(rows.map(r => r.so_pxk).filter(s => s && !isPh(s) && !myPxk.has(loai + '|' + s)))], have = [];
+  for (let i = 0; i < want.length; i += 100) {
+    const { data, error } = await db.from('xuat_kho').select('so_pxk,client_id').eq('loai', loai).in('so_pxk', want.slice(i, i + 100));
+    if (error) throw error;
+    have.push(...data);
+  }
+  return want.every(so => {
+    const n = have.filter(r => r.so_pxk === so && !mine.has(r.client_id)).length;
+    return !n || confirm('Số PXK ' + so + ' đã có ' + n + ' dòng trong sổ. Thêm các dòng này vào phiếu ' + so + '?');
+  });
+}
+
+// After a save: put the REAL number into the rows that carried a placeholder, remember every number saved. -> { so, n } of the
+// issued phiếu, or null. A retried line is skipped by the upsert and so missing from the answer: read its number back.
+async function realPxk(rows, got) {
+  const ph = rows.filter(r => isPh(r.so_pxk)), num = new Map((got || []).map(r => [r.client_id, r.so_pxk]));
+  const lost = ph.filter(r => !num.has(r.client_id)).map(r => r.client_id);
+  if (lost.length) try { // the lines ARE saved: a failed read-back must not look like a failed save
+    const { data } = await db.from('xuat_kho').select('client_id,so_pxk').in('client_id', lost);
+    (data || []).forEach(r => num.set(r.client_id, r.so_pxk));
+  } catch (e) { /* number unknown */ }
+  let so = '';
+  ph.forEach(r => { const n = num.get(r.client_id); r.so_pxk = n && !isPh(n) ? n : ''; so = so || r.so_pxk; }); // unknown: the next row starts empty
+  rows.forEach(r => { if (r.so_pxk) myPxk.add(r.loai + '|' + r.so_pxk); });
+  return so ? { so, n: ph.length } : null;
+}
+
 // Insert rows. Xuất kho rows carry a client_id: sending them again after a lost answer adds nothing twice.
+// Xuất kho: returns the issued phiếu ({ so, n } or null), the rows now hold the real number.
 async function writeRows(table, rows) {
-  const t = db.from(table);
+  const t = db.from(table), xk = table === 'xuat_kho';
   let res;
-  try { res = await (table === 'xuat_kho' ? t.upsert(rows, { onConflict: 'client_id', ignoreDuplicates: true }) : t.insert(rows)); }
+  try { res = await (xk ? t.upsert(rows, { onConflict: 'client_id', ignoreDuplicates: true }).select('client_id,so_pxk') : t.insert(rows)); }
   catch (e) { res = { error: e }; }
-  if (res.error) throw table === 'xuat_kho' && !res.error.code ? ruleErr(LOST) : res.error; // no code: the answer was lost, not refused
+  if (res.error) throw xk && !res.error.code ? ruleErr(LOST) : res.error; // no code: the answer was lost, not refused
+  return xk ? realPxk(rows, res.data) : null;
 }
 
 // The one save path for add rows (Enter, Lưu, Lưu tất cả): check every row first, then one all-or-nothing write.
@@ -260,17 +314,20 @@ async function saveRows(key, rows) {
   const v = VIEWS[key], s = state.lists[key], loai = state.loai, st = $('.status', $('#panel-' + key)), one = rows.length === 1;
   if (!rows.length || s.saving) return null;
   s.saving = true;
+  s.issued = null;
   rows.forEach(tr => { tr.classList.remove('bad'); tr.title = ''; $$('input', tr).forEach(i => { i.readOnly = true; if (i.dataset.bad == null) i.removeAttribute('aria-invalid'); }); });
   const cols = v.cols.filter(x => x.list && x.e), errs = new Map();
-  let datas;
+  let datas, issued;
   const fail = (i, msg, field) => { if (!errs.has(i)) errs.set(i, { msg, field }); };
   st.className = 'status';
   st.textContent = one ? 'Đang lưu…' : 'Đang kiểm tra ' + rows.length + ' dòng…';
   try {
     datas = rows.map(tr => readForm(tr, cols)); // inside the try: an error here must not leave the tab "saving"
+    const held = key === 'xk' ? heldElsewhere('xk', 'so_pxk') : null;
     datas.forEach((d, i) => {
       const bad = $('input[data-bad]', rows[i]);
       if (bad) fail(i, badMsg(key, bad), bad.name);
+      if (held && d.so_pxk && held.has(d.so_pxk)) fail(i, 'Số PXK ' + d.so_pxk + ' đang được người khác nhập', 'so_pxk');
       if (!d.ma_stt) fail(i, 'chưa nhập Mã STT', 'ma_stt');
       else if (key === 'lsx' && cols.every(c => c.k === 'ma_stt' || c.t === 'date' || d[c.k] == null || d[c.k] === '')) fail(i, 'dòng trống, hãy nhập dữ liệu hoặc bấm Hủy dòng này', 'ma_stt');
     });
@@ -301,11 +358,14 @@ async function saveRows(key, rows) {
       return null;
     }
     if (!one) st.textContent = 'Đang lưu ' + rows.length + ' dòng…';
+    if (key === 'xk') newPhieu(datas);
     datas.forEach((d, i) => { d.loai = loai; if (key === 'xk') d.client_id = clientId(rows[i].dataset, d); });
-    await writeRows(v.table, datas);
+    if (key === 'xk' && !(await pxkJoinOk(loai, datas))) { st.textContent = 'Chưa lưu dòng nào.'; return null; }
+    issued = await writeRows(v.table, datas);
   } catch (ex) {
     st.className = 'status error';
-    st.textContent = viErr(ex) + (one || ex.message === LOST ? '' : ' Chưa lưu dòng nào.');
+    st.textContent = key === 'lsx' && ex.code === '23505' && reseedStt(key) ? 'Mã STT tự động đã có người khác dùng; đã đổi số mới, hãy bấm Lưu lại.'
+      : viErr(ex) + (one || ex.message === LOST ? '' : ' Chưa lưu dòng nào.');
     if (one) {
       const f = $('[name="' + (errField(ex) || '') + '"]', rows[0]) || $('input', rows[0]);
       if (errField(ex)) f.setAttribute('aria-invalid', 'true');
@@ -323,6 +383,7 @@ async function saveRows(key, rows) {
   updateBar(key);
   toast(one ? 'Đã thêm dòng ' + datas[0].ma_stt + '.' : 'Đã thêm ' + rows.length + ' dòng.');
   await afterWrite(key);
+  if (issued) { s.issued = issued; st.textContent = pxkMsg(issued); } // the list reload wrote its own status
   return datas;
 }
 
@@ -364,12 +425,15 @@ function openBulk() {
           missing.slice(0, 80).join(', ') + (missing.length > 80 ? ', …' : '');
         return;
       }
-      const rows = list.map(ma => { const r = Object.assign({}, head, { loai: state.loai, ma_stt: ma });
-        return Object.assign(r, { client_id: clientId(cids.get(ma) || cids.set(ma, {}).get(ma), r) }); });
+      if (head.so_pxk && heldElsewhere('xk', 'so_pxk').has(head.so_pxk)) { err.textContent = 'Số PXK ' + head.so_pxk + ' đang được người khác nhập.'; return; }
+      const rows = list.map(ma => Object.assign({}, head, { loai: state.loai, ma_stt: ma }));
+      newPhieu(rows); // empty Số PXK: one new phiếu for all the lines
+      rows.forEach(r => { r.client_id = clientId(cids.get(r.ma_stt) || cids.set(r.ma_stt, {}).get(r.ma_stt), r); });
+      if (!(await pxkJoinOk(state.loai, rows))) { err.textContent = 'Chưa thêm dòng nào.'; return; }
       btn.textContent = 'Đang thêm…';
-      await writeRows('xuat_kho', rows);
+      const issued = await writeRows('xuat_kho', rows);
       $('#dlg').close();
-      toast('Đã thêm ' + rows.length + ' dòng xuất kho.');
+      toast('Đã thêm ' + rows.length + ' dòng xuất kho' + (issued ? ' vào phiếu ' + issued.so : '') + '.');
       afterWrite('xk');
     } catch (ex) {
       err.textContent = viErr(ex);

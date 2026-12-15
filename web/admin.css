@@ -1,1 +1,78 @@
-/* admin.css: owned by one feature, see index.html */
+/* admin.css: the "no access" screen, Người dùng and Nhật ký hoạt động. Scoped to #adm-gate, #panel-nguoidung, #panel-nhatky, .adm-* */
+
+/* a plain user cannot delete (the server refuses too): do not offer it */
+body[data-role=user] [data-act=del] { display: none; }
+
+/* the blocking screen (no role, or the role could not be read) */
+.adm-gate { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 1rem; overflow: auto; background: var(--bg); border-top: 6px solid var(--so); }
+.adm-gate-btns { display: flex; flex-wrap: wrap; gap: .6rem; }
+
+/* shared */
+#panel-nguoidung .toolbar, #panel-nhatky .toolbar { gap: .5rem .6rem; }
+.adm-ok { margin: 0 0 .5rem; padding: .4rem .75rem; background: var(--so-tint); border-left: 4px solid var(--so); font-size: .9375rem; }
+.adm-ok:empty { display: none; }
+#panel-nguoidung .error, #panel-nhatky .error { margin: 0 0 .5rem; }
+#panel-nguoidung .error:empty, #panel-nhatky .error:empty { margin: 0; }
+.adm-tag { display: inline-block; padding: 0 .5rem; border: 1px solid currentColor; border-radius: 999px; font-size: .75rem; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+
+/* Người dùng */
+.adm-acts { display: flex; flex-wrap: wrap; gap: .3rem; }
+.grid td.act .adm-why { display: block; max-width: 8.5rem; white-space: normal; font-size: .8125rem; line-height: 1.3; }
+.adm-self { color: var(--muted); font-weight: 600; }
+.adm-role-root { background: #18222c; color: #fff; border-color: #18222c; }
+.adm-role-admin { background: #e4ecf4; color: #17406a; border-color: #17406a; }
+.adm-role-user { background: #fff; color: #3b4651; border-color: #7d8995; }
+.adm-st { font-weight: 600; white-space: nowrap; }
+.adm-st::before { content: ''; display: inline-block; width: .65rem; height: .65rem; margin-right: .35rem; border: 2px solid currentColor; border-radius: 50%; vertical-align: -.05em; } /* filled = active, hollow = locked */
+.adm-on { color: #14602e; }
+.adm-on::before { background: currentColor; }
+.adm-off { color: #8f1d16; }
+tr.adm-locked td:not(.act) { color: var(--muted); }
+tr.adm-locked td .adm-off { color: #8f1d16; }
+
+/* dialogs */
+#dlg:has(.adm-dlg) { width: min(30rem, 96vw); }
+.adm-dlg .adm-who { margin: -.4rem 0 0; overflow-wrap: anywhere; }
+.adm-fields { display: flex; flex-direction: column; gap: .75rem; }
+.adm-hint { margin: -.5rem 0 0; }
+.adm-dlg .error { overflow-wrap: anywhere; }
+
+/* Nhật ký hoạt động */
+.adm-filters { align-items: flex-end; }
+.adm-fbody { display: contents; }
+.adm-ftoggle { display: none; }
+.adm-filters .f { width: 10rem; }
+.adm-filters .adm-date .f { width: 8.5rem; }
+.adm-filters .f:has([name=q]) { flex: 1 1 11rem; width: auto; max-width: 18rem; }
+.adm-filters .adm-fe { max-width: 8.5rem; margin: .15rem 0 0; font-size: .8125rem; font-weight: 600; }
+.adm-filters .adm-fe:empty { display: none; }
+.adm-filters [aria-invalid=true] { border: 2px solid var(--danger); }
+.adm-log .adm-mota { white-space: normal; min-width: 14rem; max-width: 36rem; overflow-wrap: anywhere; }
+.adm-log tr.adm-row { cursor: pointer; }
+.adm-exp { font: inherit; color: inherit; background: none; border: 0; border-radius: 3px; padding: .1rem .2rem; cursor: pointer; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; }
+.adm-exp[aria-expanded=true] { font-weight: 700; }
+.adm-log tbody tr.adm-detail td { white-space: normal; max-width: none; background: var(--so-tint); cursor: default; }
+.adm-meta { margin: 0 0 .3rem; font-size: .8125rem; overflow-wrap: anywhere; }
+.adm-detail dl { display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: .15rem 1rem; margin: 0; max-width: 60rem; }
+.adm-detail dl > div { display: contents; }
+.adm-detail dt { font-family: Consolas, "Courier New", monospace; font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.adm-detail dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.adm-src-app { background: #fff; color: #3b4651; border-color: #7d8995; }
+.adm-src-import { background: #fdf0d5; color: #7a4a00; border-color: #7a4a00; }
+.adm-src-sql { background: #efe6f8; color: #5b2a86; border-color: #5b2a86; }
+
+@media (max-width: 640px) {
+  .adm-acts { max-width: 9rem; }
+  /* the filters are a panel over the table, opened by "Bộ lọc": it takes no room, so the page never grows */
+  .adm-filters { position: relative; gap: .35rem .5rem; }
+  .adm-ftoggle { display: inline-block; }
+  .adm-filters .btn { min-height: 34px; padding-block: .15rem; }
+  .adm-fbody { display: none; position: absolute; z-index: 5; left: 0; right: 0; top: 100%; grid-template-columns: 1fr 1fr; gap: .35rem .5rem; align-items: end;
+    max-height: calc(100vh - 8rem); overflow: auto; padding: .6rem; background: var(--surface); border: 1px solid var(--field); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+  .adm-filters.open .adm-fbody { display: grid; }
+  .adm-filters .f, .adm-filters .adm-date .f, .adm-filters .adm-fe { width: auto; max-width: none; }
+  .adm-filters .f:has([name=q]) { grid-column: 1 / -1; max-width: none; }
+  .adm-filters .pager { flex: 1 1 100%; justify-content: space-between; }
+  .adm-filters .pager .btn { white-space: nowrap; padding-inline: .6rem; }
+  #panel-nhatky .table-wrap { min-height: 6rem; }
+}

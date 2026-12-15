@@ -130,7 +130,7 @@ async function loadList(key) {
   const cols = v.cols.filter(x => x.list), tb = $('tbody', p);
   const adds = $$('tr.addrow', tb), had = adds.some(r => r.contains(document.activeElement)) && document.activeElement;
   tb.innerHTML = data.length ? data.map((r, i) =>
-    '<tr data-r="' + i + '"><td class="act"><button class="btn sm" type="button" data-act="edit" data-i="' + i + '" aria-label="Sửa ' + esc(r.ma_stt) + '">Sửa</button>' +
+    '<tr data-r="' + i + '" data-id="' + esc(r.id) + '" data-ver="' + esc(r.version) + '"><td class="act"><button class="btn sm" type="button" data-act="edit" data-i="' + i + '" aria-label="Sửa ' + esc(r.ma_stt) + '">Sửa</button>' +
     '<button class="btn sm danger" type="button" data-act="del" data-i="' + i + '" aria-label="Xóa ' + esc(r.ma_stt) + '">Xóa</button></td>' +
     cols.map(x => {
       const t = fmt(r[x.k], x.t);
@@ -185,9 +185,9 @@ function afterWrite(key) {
 
 async function delRow(key, row) {
   if (!row || !confirm('Xóa dòng Mã STT ' + row.ma_stt + ' khỏi ' + VIEWS[key].label + ' (sổ ' + SO[state.loai] + ')?\nKhông thể hoàn tác.')) return;
-  const { data, error } = await db.from(VIEWS[key].table).delete().eq('id', row.id).select('id');
+  const { data, error } = await db.from(VIEWS[key].table).delete().eq('id', row.id).eq('version', row.version).select('id');
   if (error) return alert(viErr(error));
-  if (!data.length) alert('Không xóa được dòng ' + row.ma_stt + ': dòng không còn hoặc không có quyền xóa. Danh sách sẽ được tải lại.');
+  if (!data.length) alert('Không xóa được dòng ' + row.ma_stt + ': dòng không còn, vừa bị sửa hoặc không có quyền xóa. Danh sách sẽ được tải lại.');
   else toast('Đã xóa dòng ' + row.ma_stt + '.');
   afterWrite(key);
 }
@@ -243,6 +243,9 @@ async function findStt(ma, loai = state.loai) {
   return (await lookupMany([ma], loai))[ma] || null;
 }
 
+// Values of `field` ("ma_stt", "so_pxk") in sổ-tab `key` that other users are typing right now. Stub: the live-presence feature replaces it.
+function heldElsewhere(key, field) { return new Set(); }
+
 // Next Mã STT = T + max number + 1 (checks 4-6 digit codes; text order alone would put T9999 after T10000).
 async function nextStt() {
   const res = await Promise.all([4, 5, 6].map(n => db.from('lenh_sx').select('ma_stt').eq('loai', state.loai)
@@ -284,9 +287,9 @@ async function saveRow(key, data, row) {
     if (dup.error) throw dup.error;
     if (dup.data.length) throw ruleErr('Mã STT ' + data.ma_stt + ' đã có dòng Bàn giao. Hãy tìm dòng đó và bấm Sửa thay vì thêm dòng mới.', 'ma_stt');
   }
-  const { data: got, error } = await db.from(v.table).update(data).eq('id', row.id).select('id');
+  const { data: got, error } = await db.from(v.table).update(data).eq('id', row.id).eq('version', row.version).select('id,version');
   if (error) throw error;
-  if (!got.length) throw Object.assign(ruleErr('Dòng này không còn trong sổ (có thể vừa bị xóa). Danh sách sẽ được tải lại.'), { gone: true });
+  if (!got.length) throw Object.assign(ruleErr('Dòng này vừa được người khác sửa hoặc xóa. Danh sách đã tải lại, hãy mở Sửa lại.'), { gone: true });
 }
 
 // Edit one row in a dialog (adding happens inline in the table, see addRow).
