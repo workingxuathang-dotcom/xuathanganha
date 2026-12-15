@@ -60,7 +60,7 @@ const near = (a, b) => Math.abs(a - b) < 0.01;
 const app = await openApp({ fake: INIT });
 const { ev, send, click, mouse, copy, idle, shot, vp, noScroll } = app;
 
-ok('Chart.js 4.5.1 loaded from the CDN with its SRI hash', await ev(`typeof Chart==='function'&&Chart.version==='4.5.1'&&document.querySelector('script[src*="chart.umd"]').integrity==='sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ'`));
+ok('Chart.js 4.5.1 loaded (the vendored copy, served for the CDN URL) with its SRI hash', await ev(`typeof Chart==='function'&&Chart.version==='4.5.1'&&document.querySelector('script[src*="chart.umd"]').integrity==='sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ'`));
 let n0 = await nLog();
 await click('#tab-baocao'); await idle();
 ok('Tổng quan is the first report and the default; the dashboard is shown, the report body hidden', await ev(`(()=>{const r=[...document.querySelectorAll('${X} input[name=bc]')];return r[0].value==='dash'&&r[0].checked&&r[0].nextElementSibling.textContent==='Tổng quan'&&!document.querySelector('${DSH}').hidden&&document.querySelector('${X} .bc-body').hidden&&!document.querySelector('${X} .toolbar[data-rep=dash]').hidden})()`));
@@ -202,7 +202,7 @@ for (const [w, h, mob] of [[1366, 657, false], [1280, 609, false], [390, 780, tr
 ok('no console errors (CDN online)', app.errors().length === 0, app.logs);
 
 // ----- Chart.js missing (CDN blocked): message; KPIs, table and the other reports still work -----
-await app.block(['*chart.umd*']); await send('Network.setCacheDisabled', { cacheDisabled: true }); // a cached copy would bypass the block
+await app.block(['*chart.umd*']); // the request for chart.umd fails
 await app.load();
 await click('#tab-baocao'); await idle();
 ok('CDN blocked: Chart undefined, Vietnamese message instead of charts', (await ev(`typeof Chart`)) === 'undefined' &&
@@ -212,4 +212,21 @@ await shot('74-dash-no-chartjs.png');
 await click(`${X} input[name=bc][value=th]`); await idle();
 ok('...and the other reports do not need Chart.js', (await ev(`document.querySelectorAll('${X} .bc-body tbody tr[data-r]').length`)) > 0 && !(await ev(`document.querySelector('${X} .status').classList.contains('error')`)));
 ok('no console errors (apart from the blocked chart.umd file itself)', app.errors(/favicon|chart\.umd/).length === 0, app.logs);
+ok('...the chart.umd request was failed, not served', app.netFails.some(f => /chart\.umd/.test(f)) && !app.served.at(-1).startsWith('chart'), [app.netFails, app.served]);
+
+// ----- the SRI check really runs on the served files: a changed Chart.js body is refused -----
+await app.block(); app.tamper = 'chart.umd.min.js';
+await app.load();
+ok('tampered chart.umd.min.js: served, refused by the browser (integrity), Chart undefined', app.served.includes('chart.umd.min.js (tampered)') && (await ev(`typeof Chart`)) === 'undefined' &&
+  app.bootLogs.some(l => /integrity/i.test(l) && /chart\.umd/.test(l)), [app.served, app.bootLogs]);
+app.tamper = null; await app.load();
+ok('...the untouched copy loads again (Chart 4.5.1)', (await ev(`typeof Chart==='function'&&Chart.version`)) === '4.5.1');
+
+// ----- a boot failure says what went wrong (supabase-js missing -> the app's notice, the failed request) -----
+await app.block(['*supabase.js*']);
+const bootErr = await app.load().then(() => null, e => e.message);
+ok('boot failure: clear error naming the notice and the failed supabase.js request, tried twice', !!bootErr && /did not boot/.test(bootErr) && /attempt 2/.test(bootErr) &&
+  /Không tải được thư viện Supabase/.test(bootErr) && /supabase\.js/.test(bootErr), bootErr);
+await app.block(); await app.load();
+ok('...and it boots again once the file is served', await ev(`!document.getElementById('login').hidden||!document.getElementById('app').hidden`));
 await done();

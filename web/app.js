@@ -28,6 +28,13 @@ const pad2 = n => String(n).padStart(2, '0');
 const isoToday = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
 const today = () => vnDate(isoToday());
 const fmt = (v, t) => t === 'num' ? num(v) : t === 'date' ? vnDate(v) : (v == null ? '' : String(v));
+// A number in an input box: "1130,4". No grouping: parseNum reads a lone "." as a decimal point ("1.130" = 1.13).
+const NUMIN = new Intl.NumberFormat('vi-VN', { useGrouping: false, maximumFractionDigits: 6 });
+const NUMTINY = new Intl.NumberFormat('vi-VN', { useGrouping: false, maximumSignificantDigits: 15 }); // below 5e-7, which 6 decimals show as "0"
+const numText = n => n == null || n === '' ? '' : (Math.abs(n) < 5e-7 && Number(n) !== 0 ? NUMTINY : NUMIN).format(Number(n));
+// crypto.randomUUID exists only in a secure context (https, file://), not on plain http to a LAN address.
+const uuid = () => crypto.randomUUID ? crypto.randomUUID()
+  : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 const sum = (rows, k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
 const normStt = s => (s || '').trim().toUpperCase();
 
@@ -204,13 +211,21 @@ function setupUi() {
     if (error) err.textContent = viErr(error);
     else f.password.value = '';
   });
-  $('#logout').addEventListener('click', () => db.auth.signOut());
+  $('#logout').addEventListener('click', async () => {
+    const n = $$('tr.addrow').filter(t => t.dataset.dirty).length;
+    if (n && !confirm('Còn ' + n + ' dòng đang nhập chưa lưu. Vẫn đăng xuất?')) return;
+    const { error } = await db.auth.signOut({ scope: 'local' }); // the account is shared: log out this browser only
+    if (error) alert(viErr(error));
+  });
 
   $$('.so input').forEach(r => r.addEventListener('change', () => {
     const n = $$('tr.addrow').filter(t => t.dataset.dirty).length;
     if (n && !confirm('Đổi sổ sẽ bỏ ' + n + ' dòng đang nhập chưa lưu. Tiếp tục?')) return $$('.so input').forEach(x => { x.checked = x.value === state.loai; });
     setLoai(r.value);
   }));
+
+  document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.bad != null) clearBad(e.target); });
+  document.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('input.num, input.date')) tidy(e.target); });
 
   setupNav();
 
@@ -303,7 +318,7 @@ function setLoai(loai, keepRows) {
   document.body.dataset.loai = loai;
   $$('.so input').forEach(r => { r.checked = r.value === loai; });
   if (!keepRows) $$('tr.addrow').forEach(dropRow); // their looked-up cells and Mã STT belong to the old sổ
-  for (const k in state.lists) { Object.assign(state.lists[k], { page: 0, stale: true, nextNum: null }); updateBar(k); }
+  for (const k in state.lists) { Object.assign(state.lists[k], { page: 0, stale: true, nextNum: null, stop: true }); updateBar(k); } // stop: a save running now does not open a new row
   $$('.sheet').forEach(s => { s.innerHTML = ''; });
   $$('[data-act=print]').forEach(b => { b.disabled = true; });
   $$('form[data-print] + .status').forEach(s => { s.textContent = ''; });
@@ -546,19 +561,48 @@ async function delRow(key, row) {
 }
 
 // ---------- forms ----------
+// Number and date boxes are text boxes: an en-US Chrome reads "0,09" typed in <input type=number> as 9 and shows
+// <input type=date> as mm/dd/yyyy. Here numbers show as "1130,4" and dates as dd/mm/yyyy (typed dates are day first).
+const IN_ATTRS = { num: 'type="text" inputmode="decimal" class="num" autocomplete="off"',
+  date: 'type="text" inputmode="text" placeholder="dd/mm/yyyy" class="date" autocomplete="off"' }; // iOS numeric pads have no "/"
+// data-v keeps the exact number written into a box: what the box shows may round it (6 decimals).
+const numAttr = v => v == null || v === '' ? '' : ' data-v="' + Number(v) + '"';
+// Write a number into a box; a good value there also ends a "không đọc được" flag on it.
+function putNum(i, v) { i.value = numText(v); if (v == null || v === '') delete i.dataset.v; else { i.dataset.v = Number(v); clearBad(i); } }
+const finite = v => v == null || v === '' || Number.isFinite(Number(v)) ? v : null; // "1e400" is Infinity: unreadable
+// '' = empty, null = unreadable, else a numeric string.
+function readNum(i) { const raw = i.value.trim(); return raw === '' ? '' : finite(i.dataset.v != null && raw === numText(i.dataset.v) ? i.dataset.v : parseTyped(raw)); }
+function markBad(i, raw) { i.dataset.bad = raw; i.setAttribute('aria-invalid', 'true'); i.title = 'Ô không đọc được: "' + raw + '"'; }
+function clearBad(i) { delete i.dataset.bad; i.removeAttribute('aria-invalid'); i.title = ''; }
+// Leaving a number / date box rewrites it as it will be saved ("1.130,4" -> "1130,4"), or flags it.
+// An empty box is left alone: a pasted cell that could not be read is empty and must stay flagged until edited.
+function tidy(i) {
+  const raw = i.value.trim(), isNum = i.classList.contains('num');
+  if (raw === '') return;
+  const v = isNum ? readNum(i) : parseVnDate(raw);
+  if (v == null) return markBad(i, raw);
+  clearBad(i);
+  if (isNum) putNum(i, v); else i.value = vnDate(v);
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const badMsg = (key, i) => 'ô không đọc được: ' + VIEWS[key].cols.find(x => x.k === i.name).l + ' "' + i.dataset.bad + '"';
+
 function fieldHtml(x, val) {
   const key = x.k === 'ma_stt';
-  const attrs = x.t === 'num' ? 'type="number" step="any" inputmode="decimal"' : x.t === 'date' ? 'type="date"' : 'type="text"';
+  const attrs = (IN_ATTRS[x.t] || 'type="text"') + (x.t === 'num' ? numAttr(val) : '');
+  const shown = x.t === 'num' ? numText(val) : x.t === 'date' ? vnDate(val) : val;
   return '<label class="f' + (key ? ' key' : '') + '"><span>' + esc(x.l) + '</span><input name="' + x.k + '" ' + attrs +
-    ' value="' + esc(val) + '"' + (key ? ' required autocomplete="off"' : '') + '></label>';
+    ' value="' + esc(shown) + '"' + (key ? ' required autocomplete="off"' : '') + '></label>';
 }
 
-// el: a <form> (modal) or the inline add <tr>.
+// el: a <form> (modal) or the inline add <tr>. A number / date box that cannot be read gives null and is flagged data-bad.
 function readForm(el, cols) {
   const o = {};
   for (const x of cols) {
-    const raw = $('[name="' + x.k + '"]', el).value.trim();
-    o[x.k] = raw === '' ? null : x.t === 'num' ? Number(raw) : x.k === 'ma_stt' ? raw.toUpperCase() : raw;
+    const i = $('[name="' + x.k + '"]', el), raw = i.value.trim();
+    const v = raw === '' ? null : x.t === 'num' ? readNum(i) : x.t === 'date' ? parseVnDate(raw) : x.k === 'ma_stt' ? raw.toUpperCase() : raw;
+    if (raw !== '' && v == null) markBad(i, raw);
+    o[x.k] = x.t === 'num' && v != null ? Number(v) : v;
   }
   return o;
 }
@@ -604,31 +648,30 @@ function syncWeight(box, e) {
   const name = e.target.name;
   if (name === 'trong_luong_rieng' || name === 'tong_khoi_luong') box.dataset.wsrc = name;
   else if (name !== 'so_luong') return;
-  const q = Number(sl.value), src = box.dataset.wsrc || (s.value !== '' ? 'tong_khoi_luong' : 'trong_luong_rieng');
-  const round = x => String(Math.round(x * 1e6) / 1e6);
-  if (src === 'trong_luong_rieng') s.value = r.value !== '' && sl.value !== '' ? round(Number(r.value) * q) : s.value;
-  else r.value = s.value !== '' && q ? round(Number(s.value) / q) : r.value;
+  // Nothing typed yet (Sửa, a paste): keep Trọng lượng riêng, so a new Số lượng changes Tổng KL.
+  const src = box.dataset.wsrc || (r.value !== '' ? 'trong_luong_rieng' : 'tong_khoi_luong');
+  const q = readNum(sl), rv = readNum(r), sv = readNum(s), round = x => Math.round(x * 1e6) / 1e6;
+  if (src === 'trong_luong_rieng') { if (rv && q) putNum(s, round(rv * q)); }
+  else if (sv && Number(q)) putNum(r, round(sv / q));
 }
 const ruleErr = (msg, field) => Object.assign(new Error(msg), { vi: true, field });
 // Which cell to point at for a save error.
 const errField = e => e.field || (['23505', '23503', '23502'].includes(e.code) ? 'ma_stt' : null);
 
-// Save rules shared by the edit modal and the inline add row. Caller runs afterWrite().
+// Sửa: save one edited row (adding goes through saveRows). Caller runs afterWrite().
 async function saveRow(key, data, row) {
   const v = VIEWS[key], loai = state.loai; // one sổ for the whole save
   if (!data.ma_stt) throw ruleErr('Chưa nhập Mã STT.', 'ma_stt');
   if (v.lookup && !(await findStt(data.ma_stt, loai))) throw ruleErr('Mã STT ' + data.ma_stt + ' không có trong Lệnh SX nên chưa lưu được.', 'ma_stt');
   // One BG row per Mã STT (as in Excel); a second one would double "SL đã BG".
   if (key === 'bg') {
-    let q = db.from('ban_giao').select('id').eq('loai', loai).eq('ma_stt', data.ma_stt);
-    if (row) q = q.neq('id', row.id);
-    const dup = await q.limit(1);
+    const dup = await db.from('ban_giao').select('id').eq('loai', loai).eq('ma_stt', data.ma_stt).neq('id', row.id).limit(1);
     if (dup.error) throw dup.error;
     if (dup.data.length) throw ruleErr('Mã STT ' + data.ma_stt + ' đã có dòng Bàn giao. Hãy tìm dòng đó và bấm Sửa thay vì thêm dòng mới.', 'ma_stt');
   }
-  const { error } = row ? await db.from(v.table).update(data).eq('id', row.id)
-    : await db.from(v.table).insert(Object.assign(data, { loai }));
+  const { data: got, error } = await db.from(v.table).update(data).eq('id', row.id).select('id');
   if (error) throw error;
+  if (!got.length) throw Object.assign(ruleErr('Dòng này không còn trong sổ (có thể vừa bị xóa). Danh sách sẽ được tải lại.'), { gone: true });
 }
 
 // Edit one row in a dialog (adding happens inline in the table, see addRow).
@@ -665,15 +708,18 @@ function openForm(key, row) {
   form.addEventListener('submit', async e => {
     e.preventDefault();
     err.textContent = '';
+    const data = readForm(form, edit), bad = $('[data-bad]', form);
+    if (bad) { err.textContent = cap(badMsg(key, bad)) + '.'; return bad.focus(); }
     const btn = $('[type=submit]', form);
     btn.disabled = true;
     try {
-      await saveRow(key, readForm(form, edit), row);
+      await saveRow(key, data, row);
       $('#dlg').close();
       toast('Đã lưu thay đổi.');
       afterWrite(key);
     } catch (ex) {
       err.textContent = viErr(ex);
+      if (ex.gone) afterWrite(key);
       const f = errField(ex);
       if (f && form.elements[f]) form.elements[f].focus();
     } finally {
@@ -709,8 +755,8 @@ function addRow(key, init, after) {
     '<button class="btn sm" type="button" data-row="plus" aria-label="Thêm dòng bên dưới" title="Thêm dòng bên dưới">+</button></td>' +
     v.cols.filter(x => x.list).map(x => {
       if (!x.e) return '<td class="ro' + (x.t === 'num' ? ' n' : '') + '" data-k="' + x.k + '"></td>';
-      const attrs = x.t === 'num' ? 'type="number" step="any" inputmode="decimal"' : x.t === 'date' ? 'type="date"' : 'type="text" autocomplete="off"';
-      return '<td class="in"><input name="' + x.k + '" ' + attrs + ' value="' + esc(init[x.k]) + '" aria-label="' + esc(x.l) + ' (dòng mới)"></td>';
+      const attrs = IN_ATTRS[x.t] || 'type="text" autocomplete="off"';
+      return '<td class="in"><input name="' + x.k + '" ' + attrs + ' value="' + esc(x.t === 'date' ? vnDate(init[x.k]) : init[x.k]) + '" aria-label="' + esc(x.l) + ' (dòng mới)"></td>';
     }).join('');
   const empty = $('td.empty', tb);
   if (empty) dropRow(empty.parentElement);
@@ -806,7 +852,7 @@ function dateParts(s) {
 }
 function ymd({ y, mo, d }) {
   const t = new Date(Date.UTC(y, mo - 1, d));
-  return mo && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? y + '-' + pad2(mo) + '-' + pad2(d) : null;
+  return mo && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? String(y).padStart(4, '0') + '-' + pad2(mo) + '-' + pad2(d) : null;
 }
 // "1/5/2026": month first (en-US, like Excel on the owner's machine) unless some cell in the same
 // pasted column has a first part over 12, which shows the copy came from a day-first (vi-VN) machine.
@@ -816,6 +862,32 @@ function parseDates(cells) {
   return parts.map(p => !p ? null : ymd(Array.isArray(p) ? (dayFirst ? { d: p[0], mo: p[1], y: p[2] } : { mo: p[0], d: p[1], y: p[2] }) : p));
 }
 function parseDate(s) { return parseDates([s])[0]; }
+// A number typed by a person (vi-VN): a lone "," or "." is the decimal mark ("1,234" = 1.234); with both, the last one is;
+// one mark used several times is thousands, in groups of 3 only. Anything else (spaces, "1e3", "-") is unreadable.
+// Pasted Excel cells keep parseNum, which knows en-US copies ("1,130" = 1130).
+function parseTyped(s) {
+  s = String(s).trim();
+  if (!/^[-+]?[\d.,]+$/.test(s)) return null;
+  const sign = s[0] === '-' ? '-' : '';
+  s = s.replace(/^[-+]/, '');
+  let dec = s.lastIndexOf('.') > s.lastIndexOf(',') ? '.' : s.includes(',') ? ',' : null, th = dec === '.' ? ',' : '.';
+  if (dec && s.indexOf(dec) !== s.lastIndexOf(dec)) { if (s.includes(th)) return null; th = dec; dec = null; } // "1.234.567"
+  let int = dec ? s.slice(0, s.lastIndexOf(dec)) : s;
+  const frac = dec ? s.slice(s.lastIndexOf(dec) + 1) : '';
+  if (int.includes(th)) {
+    const g = int.split(th);
+    if (!/^\d{1,3}$/.test(g[0]) || g.slice(1).some(x => !/^\d{3}$/.test(x))) return null;
+    int = g.join('');
+  }
+  return /^\d*$/.test(int) && /^\d*$/.test(frac) && (int || frac) ? sign + (int || '0') + (frac ? '.' + frac : '') : null;
+}
+// A date typed by a person: day first (d/m/yyyy, d-m-yy, d.m.yyyy, ddmmyyyy, ISO, "5 tháng 1 2026"), years 1990-2100.
+function parseVnDate(s) {
+  s = String(s).trim();
+  const m = /^(\d{2})(\d{2})(\d{4})$/.exec(s), p = m ? [+m[1], +m[2], +m[3]] : dateParts(s);
+  const iso = !p ? null : ymd(Array.isArray(p) ? { d: p[0], mo: p[1], y: p[2] } : p), y = iso && +iso.slice(0, 4);
+  return y >= 1990 && y <= 2100 ? iso : null;
+}
 
 function parseTsv(t) {
   t = t.replace(/\r\n?/g, '\n');
@@ -855,10 +927,9 @@ function pasteBlock(key, input, text) {
     grid[i].forEach((raw, j) => {
       const k = v.excel[start + j], el = k && $('input[name="' + k + '"]', tr);
       if (!el) return; // sheet column the app has no input for (looked up or not stored)
-      const txt = raw.replace(/\s*\n\s*/g, ' ').trim(), val = !txt ? (k === 'loai_hinh_xuat' ? LHX[state.loai] : types[k] === 'date' ? isoToday() : '') : types[k] === 'num' ? parseNum(txt) : types[k] === 'date' ? (dates[j] ? dates[j][i] : parseDate(txt)) : txt;
-      el.value = val == null ? '' : val;
-      if (val == null) { el.setAttribute('aria-invalid', 'true'); el.dataset.pastebad = txt; el.title = 'Không đọc được giá trị dán: "' + txt + '"'; }
-      else { el.removeAttribute('aria-invalid'); delete el.dataset.pastebad; el.title = ''; }
+      const txt = raw.replace(/\s*\n\s*/g, ' ').trim(), val = !txt ? (k === 'loai_hinh_xuat' ? LHX[state.loai] : '') : types[k] === 'num' ? finite(parseNum(txt)) : types[k] === 'date' ? (dates[j] ? dates[j][i] : parseDate(txt)) : txt;
+      if (types[k] === 'num') putNum(el, val); else el.value = val == null ? '' : types[k] === 'date' ? vnDate(val) : val; // an empty date stays empty
+      if (val == null) markBad(el, txt); else clearBad(el);
       if (val) got.add(k);
       if (k === 'ma_stt') sttHit = true;
     });
@@ -881,7 +952,6 @@ function wireAddRows(key) {
     const tr = e.target.closest('tr.addrow');
     if (!tr) return;
     tr.dataset.dirty = '1';
-    if (e.target.dataset.pastebad != null) { delete e.target.dataset.pastebad; e.target.title = ''; e.target.removeAttribute('aria-invalid'); }
     if (key === 'lsx') syncWeight(tr, e);
     if (VIEWS[key].lookup && e.target.name === 'ma_stt') { clearTimeout(tr._t); tr._t = setTimeout(() => fillLookup([tr]), 300); }
   });
@@ -924,7 +994,7 @@ function wireAddRows(key) {
 }
 
 function cancelAddRow(key, tr) {
-  if (state.lists[key].saving) return; // "Lưu tất cả" is sending this row
+  if (state.lists[key].saving) { state.lists[key].stop = true; return; } // the row is being sent: just don't go on afterwards
   if (tr.dataset.dirty && !confirm('Bỏ dòng đang nhập?')) return;
   const p = $('#panel-' + key), st = $('.status', p);
   const sib = [tr.nextElementSibling, tr.previousElementSibling].find(r => r && r.classList.contains('addrow'));
@@ -954,60 +1024,66 @@ function closedRows(key) {
   if (!$('#panel-' + key + ' tbody tr')) loadList(key);
 }
 
+// Enter / Lưu on one row: saveRows, then go on typing (the next open row, or a new one; XK keeps its header).
 async function saveAddRow(key, tr) {
-  if (tr.dataset.busy || state.lists[key].saving) return;
-  tr.dataset.busy = '1';
-  const st = $('.status', $('#panel-' + key)), inputs = $$('input', tr);
-  tr.classList.remove('bad');
-  inputs.forEach(i => { i.readOnly = true; if (i.dataset.pastebad == null) i.removeAttribute('aria-invalid'); });
-  st.className = 'status';
-  st.textContent = 'Đang lưu…';
-  const data = readForm(tr, VIEWS[key].cols.filter(x => x.list && x.e));
-  try {
-    const bad = inputs.find(i => i.dataset.pastebad != null);
-    if (bad) throw ruleErr('Ô ' + bad.getAttribute('aria-label').replace(' (dòng mới)', '') + ' có giá trị dán không đọc được: "' + bad.dataset.pastebad + '".', bad.name);
-    await saveRow(key, data, null);
-  } catch (ex) {
-    inputs.forEach(i => { i.readOnly = false; });
-    delete tr.dataset.busy;
-    st.className = 'status error';
-    st.textContent = viErr(ex);
-    const f = $('[name="' + (errField(ex) || '') + '"]', tr) || inputs[0];
-    if (errField(ex)) f.setAttribute('aria-invalid', 'true');
-    f.focus();
-    return;
-  }
-  // Saved: take this row out before reloading, so loadList never keeps it and it is never saved twice.
-  const goOn = tr.isConnected; // false if Esc removed it during the save
+  const s = state.lists[key], p = $('#panel-' + key);
+  if (s.saving) return;
+  s.stop = false;
   const sib = [tr.nextElementSibling, tr.previousElementSibling].find(r => r && r.classList.contains('addrow'));
-  dropRow(tr);
-  toast('Đã thêm dòng ' + data.ma_stt + '.');
-  const s = state.lists[key];
-  s.nextNum = null; // the database changed
-  s.page = 0; // newest first: the saved row shows right under the add rows
-  updateBar(key);
-  await afterWrite(key);
-  if (!goOn) return;
+  const saved = await saveRows(key, [tr]);
+  if (s.again) { s.again = false; return saveAll(key); } // Lưu tất cả was clicked meanwhile: save the rest now
+  if (!saved) return;
   if (sib && sib.isConnected) return focusRow(key, sib); // other rows still open: go on with them
+  if (s.stop) return $('[data-act=add]', p).focus(); // Esc or a sổ change during the save
   const next = {};
-  if (key === 'xk') XK_COPY.forEach(k => { next[k] = data[k]; });
+  if (key === 'xk') XK_COPY.forEach(k => { next[k] = saved[0][k]; });
   focusRow(key, addRow(key, next)); // single-row continuous entry
 }
 
-// "Lưu tất cả": check every open row first, then one all-or-nothing insert.
+// "Lưu tất cả". Clicked while a row is being saved: it runs right after that save (see saveAddRow).
 async function saveAll(key) {
-  const v = VIEWS[key], s = state.lists[key], loai = state.loai, st = $('.status', $('#panel-' + key)), rows = addRows(key);
-  if (!rows.length || s.saving || rows.some(r => r.dataset.busy)) return; // a row saved by Enter is still in flight
+  const s = state.lists[key];
+  if (s.saving) { s.again = true; return; }
+  const saved = await saveRows(key, addRows(key));
+  s.again = false; // clicked again during this save: nothing was left to save
+  if (saved) $('[data-act=add]', $('#panel-' + key)).focus();
+}
+
+const LOST = 'Mất kết nối khi lưu; có thể đã lưu. Bấm Lưu lại: không tạo dòng trùng.';
+// xuat_kho.client_id for a row's content. memo: { sig, cid } (a row's dataset, or one entry of the bulk dialog).
+// Sent again unchanged: same id, so a write that did commit is not added twice. Edited since: a new id, so the
+// edited line is saved (a duplicate the user was warned about) instead of being dropped as "already there".
+function clientId(memo, data) {
+  const sig = JSON.stringify(data);
+  if (memo.sig !== sig) { memo.sig = sig; memo.cid = uuid(); }
+  return memo.cid;
+}
+// Insert rows. Xuất kho rows carry a client_id: sending them again after a lost answer adds nothing twice.
+async function writeRows(table, rows) {
+  const t = db.from(table);
+  let res;
+  try { res = await (table === 'xuat_kho' ? t.upsert(rows, { onConflict: 'client_id', ignoreDuplicates: true }) : t.insert(rows)); }
+  catch (e) { res = { error: e }; }
+  if (res.error) throw table === 'xuat_kho' && !res.error.code ? ruleErr(LOST) : res.error; // no code: the answer was lost, not refused
+}
+
+// The one save path for add rows (Enter, Lưu, Lưu tất cả): check every row first, then one all-or-nothing write.
+// Returns the saved rows' data, or null after showing the errors.
+async function saveRows(key, rows) {
+  const v = VIEWS[key], s = state.lists[key], loai = state.loai, st = $('.status', $('#panel-' + key)), one = rows.length === 1;
+  if (!rows.length || s.saving) return null;
   s.saving = true;
-  const cols = v.cols.filter(x => x.list && x.e), datas = rows.map(tr => readForm(tr, cols)), errs = new Map();
+  rows.forEach(tr => { tr.classList.remove('bad'); tr.title = ''; $$('input', tr).forEach(i => { i.readOnly = true; if (i.dataset.bad == null) i.removeAttribute('aria-invalid'); }); });
+  const cols = v.cols.filter(x => x.list && x.e), errs = new Map();
+  let datas;
   const fail = (i, msg, field) => { if (!errs.has(i)) errs.set(i, { msg, field }); };
-  rows.forEach(tr => { tr.classList.remove('bad'); tr.title = ''; $$('input', tr).forEach(i => { i.readOnly = true; if (i.dataset.pastebad == null) i.removeAttribute('aria-invalid'); }); });
   st.className = 'status';
-  st.textContent = 'Đang kiểm tra ' + rows.length + ' dòng…';
+  st.textContent = one ? 'Đang lưu…' : 'Đang kiểm tra ' + rows.length + ' dòng…';
   try {
+    datas = rows.map(tr => readForm(tr, cols)); // inside the try: an error here must not leave the tab "saving"
     datas.forEach((d, i) => {
-      const bad = $('input[data-pastebad]', rows[i]);
-      if (bad) fail(i, 'có ô dán không đọc được: "' + bad.dataset.pastebad + '"', bad.name);
+      const bad = $('input[data-bad]', rows[i]);
+      if (bad) fail(i, badMsg(key, bad), bad.name);
       if (!d.ma_stt) fail(i, 'chưa nhập Mã STT', 'ma_stt');
       else if (key === 'lsx' && cols.every(c => c.k === 'ma_stt' || c.t === 'date' || d[c.k] == null || d[c.k] === '')) fail(i, 'dòng trống, hãy nhập dữ liệu hoặc bấm Hủy dòng này', 'ma_stt');
     });
@@ -1017,18 +1093,18 @@ async function saveAll(key) {
     if (list.length) { // one query: BG/XK need the Mã STT in Lệnh SX, a new Lệnh SX row must not be there yet
       const found = await lookupMany(list, loai);
       stts.forEach((m, i) => {
-        if (m && v.lookup && !found[m]) fail(i, 'Mã STT ' + m + ' không có trong Lệnh SX', 'ma_stt');
+        if (m && v.lookup && !found[m]) fail(i, 'Mã STT ' + m + ' không có trong Lệnh SX nên chưa lưu được', 'ma_stt');
         if (m && !v.lookup && found[m]) fail(i, 'Mã STT ' + m + ' đã có trong Lệnh SX', 'ma_stt');
       });
     }
-    if (key === 'bg' && list.length) { // and against the database
+    if (key === 'bg' && list.length) { // and against the database: one BG row per Mã STT (a second one would double "SL đã BG")
       const have = new Set();
       for (let i = 0; i < list.length; i += 200) {
         const { data, error } = await db.from('ban_giao').select('ma_stt').eq('loai', loai).in('ma_stt', list.slice(i, i + 200));
         if (error) throw error;
         data.forEach(r => have.add(r.ma_stt));
       }
-      stts.forEach((m, i) => { if (have.has(m)) fail(i, 'Mã STT ' + m + ' đã có dòng Bàn giao (hãy Sửa dòng đó)', 'ma_stt'); });
+      stts.forEach((m, i) => { if (have.has(m)) fail(i, 'Mã STT ' + m + ' đã có dòng Bàn giao. Hãy tìm dòng đó và bấm Sửa thay vì thêm dòng mới', 'ma_stt'); });
     }
     if (errs.size) {
       errs.forEach(({ msg, field }, i) => {
@@ -1038,27 +1114,34 @@ async function saveAll(key) {
       });
       const [i0, e0] = errs.entries().next().value;
       st.className = 'status error';
-      st.textContent = errs.size + ' dòng lỗi, chưa lưu dòng nào. Dòng ' + (i0 + 1) + ': ' + e0.msg + '.';
-      return ($('[aria-invalid=true]', rows[i0]) || $('input', rows[i0])).focus();
+      st.textContent = one ? cap(e0.msg) + '.' : errs.size + ' dòng lỗi, chưa lưu dòng nào. Dòng ' + (i0 + 1) + ': ' + e0.msg + '.';
+      ($('[aria-invalid=true]', rows[i0]) || $('input', rows[i0])).focus();
+      return null;
     }
-    st.textContent = 'Đang lưu ' + rows.length + ' dòng…';
-    const { error } = await db.from(v.table).insert(datas.map(d => Object.assign(d, { loai })));
-    if (error) throw error;
+    if (!one) st.textContent = 'Đang lưu ' + rows.length + ' dòng…';
+    datas.forEach((d, i) => { d.loai = loai; if (key === 'xk') d.client_id = clientId(rows[i].dataset, d); });
+    await writeRows(v.table, datas);
   } catch (ex) {
     st.className = 'status error';
-    st.textContent = viErr(ex) + ' Chưa lưu dòng nào.';
-    return;
+    st.textContent = viErr(ex) + (one || ex.message === LOST ? '' : ' Chưa lưu dòng nào.');
+    if (one) {
+      const f = $('[name="' + (errField(ex) || '') + '"]', rows[0]) || $('input', rows[0]);
+      if (errField(ex)) f.setAttribute('aria-invalid', 'true');
+      f.focus();
+    }
+    return null;
   } finally {
     s.saving = false;
     rows.forEach(tr => $$('input', tr).forEach(i => { i.readOnly = false; }));
   }
+  // Saved: take the rows out before reloading, so loadList never keeps them and they are never saved twice.
   rows.forEach(dropRow);
-  s.nextNum = null;
-  s.page = 0;
+  s.nextNum = null; // the database changed
+  s.page = 0; // newest first: the saved rows show right under the add rows
   updateBar(key);
-  toast('Đã thêm ' + rows.length + ' dòng.');
+  toast(one ? 'Đã thêm dòng ' + datas[0].ma_stt + '.' : 'Đã thêm ' + rows.length + ' dòng.');
   await afterWrite(key);
-  $('[data-act=add]', $('#panel-' + key)).focus();
+  return datas;
 }
 
 function openBulk() {
@@ -1071,6 +1154,7 @@ function openBulk() {
     '<p id="bulk-hint" class="hint">Mỗi dòng một mã hoặc cách nhau bằng dấu phẩy. Nhập dải mã dạng T0100-T0150.</p>' +
     dlgActions('Thêm các dòng') + '</form>');
   const err = $('.error', form);
+  const cids = new Map(); // Mã STT -> { sig, cid } for this dialog (see clientId): Thêm again after a lost answer adds no line twice
 
   // Defaults from the latest xuat_kho row of this sổ.
   db.from('xuat_kho').select('loai_hinh_xuat,hinh_thuc_xuat,thu_kho').eq('loai', state.loai)
@@ -1085,6 +1169,8 @@ function openBulk() {
     const { list, bad } = parseStt(form.elements.list.value);
     if (bad.length) { err.textContent = 'Dải mã không hợp lệ: ' + bad.join(', '); return; }
     if (!list.length) { err.textContent = 'Chưa nhập Mã STT nào.'; return; }
+    const head = readForm(form, cols), badIn = $('[data-bad]', form);
+    if (badIn) { err.textContent = cap(badMsg('xk', badIn)) + '.'; return badIn.focus(); }
     const btn = $('[type=submit]', form);
     btn.disabled = true;
     btn.textContent = 'Đang kiểm tra ' + list.length + ' mã…';
@@ -1101,11 +1187,10 @@ function openBulk() {
           missing.slice(0, 80).join(', ') + (missing.length > 80 ? ', …' : '');
         return;
       }
-      const head = readForm(form, cols);
-      const rows = list.map(ma => Object.assign({}, head, { loai: state.loai, ma_stt: ma }));
+      const rows = list.map(ma => { const r = Object.assign({}, head, { loai: state.loai, ma_stt: ma });
+        return Object.assign(r, { client_id: clientId(cids.get(ma) || cids.set(ma, {}).get(ma), r) }); });
       btn.textContent = 'Đang thêm…';
-      const { error } = await db.from('xuat_kho').insert(rows);
-      if (error) throw error;
+      await writeRows('xuat_kho', rows);
       $('#dlg').close();
       toast('Đã thêm ' + rows.length + ' dòng xuất kho.');
       afterWrite('xk');
@@ -1271,8 +1356,8 @@ const bc = { rep: BC_REPS[sessionStorage.getItem('bc')] ? sessionStorage.getItem
 
 function buildBc() {
   const p = $('#panel-baocao'), t = isoToday();
-  const dates = (tu, den) => '<label class="f"><span>Từ ngày</span><input type="date" name="tu" value="' + tu + '"></label>' +
-    '<label class="f"><span>Đến ngày</span><input type="date" name="den" value="' + den + '"></label>';
+  const dates = (tu, den) => '<label class="f"><span>Từ ngày</span><input ' + IN_ATTRS.date + ' name="tu" value="' + vnDate(tu) + '"></label>' +
+    '<label class="f"><span>Đến ngày</span><input ' + IN_ATTRS.date + ' name="den" value="' + vnDate(den) + '"></label>';
   const search = hint => '<label class="f search"><span>Tìm</span><input type="search" name="q" autocomplete="off" placeholder="' + hint + '"></label>';
   const gom = opts => '<label class="f"><span>Gom theo</span><select name="nhom">' +
     opts.map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('') + '</select></label>';
@@ -1393,7 +1478,10 @@ async function loadBc() {
   const all = (f, a) => fetchAll(() => db.rpc(f, a)).then(data => ({ data }));
   const page = (f, a, s) => db.rpc(f, a, { count: 'exact' }).range(s.page * PAGE, s.page * PAGE + PAGE - 1);
   const q = rep === 'th' || rep === 'ph' ? val('q') : '';
-  const dated = rep === 'xn' || rep === 'ph', tu = dated ? val('tu') || null : null, den = dated ? val('den') || null : null; // empty = no limit
+  const dated = rep === 'xn' || rep === 'ph';
+  const day = n => { const s = dated ? val(n) : ''; return s ? parseVnDate(s) || undefined : null; }; // empty = no limit, undefined = unreadable
+  const tu = day('tu'), den = day('den');
+  if (tu === undefined || den === undefined) return bad((tu === undefined ? 'Từ ngày' : 'Đến ngày') + ' không đọc được: "' + val(tu === undefined ? 'tu' : 'den') + '". Nhập ngày dạng dd/mm/yyyy.');
   if (tu && den && tu > den) return bad('Từ ngày phải trước hoặc bằng Đến ngày.');
   const srvErr = e => e.code === 'PGRST202' ? 'Máy chủ chưa có hàm báo cáo. Cần chạy file supabase/004_bao_cao_tat_ca.sql trên Supabase.' : viErr(e);
   let view = rep, call, tong, pg = null, nam;

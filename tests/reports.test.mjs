@@ -56,13 +56,14 @@ window.handle=function(q){const has=(op)=>q.ops.find(o=>o[0]===op);
   return{data:rowsFor(q.t),error:null,count:8};};`;
 
 const app = await openApp({ fake: FAKE });
-const { ev, key, type, click, mouse, copy, idle, waitFor, shot, noScroll } = app;
+const { ev, key, type, click, mouse, copy, idle, waitFor, waitProgress, shot, noScroll } = app;
 // debounced search boxes (350 ms): wait until the report asked the server again
 const qInput = async (rep, v) => { const n = await ev(`rpcLog.length`);
   await ev(`(()=>{const i=document.querySelector('#panel-baocao [data-rep=${rep}] [name=q]');i.value=${JSON.stringify(v)};i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   await waitFor(`rpcLog.length>${n}`); await idle(); };
 const typedQ = async t => { const n = await ev(`rpcLog.length`); await type(t); await waitFor(`rpcLog.length>${n}`); await idle(); };
 const X = '#panel-baocao';
+const DRAG = `(w=>w.scrollTop+','+w.scrollLeft)(document.querySelector('${X} .table-wrap'))+JSON.stringify(cellSel.b)`; // drag auto-scroll moves per animation frame: wait while it still moves
 const last = f => ev(`JSON.stringify(rpcLog.filter(x=>x.f==='${f}'&&x.args.p_nhom!=='tong').slice(-1)[0]||null)`).then(JSON.parse); // the tong call is checked on its own
 const nrpc = () => ev(`rpcLog.length`);
 const heads = () => ev(`[...document.querySelectorAll('${X} thead th')].map(th=>th.textContent)`);
@@ -201,7 +202,7 @@ const W = () => ev(`(()=>{const w=document.querySelector('${X} .table-wrap'),r=w
 await ev(`document.querySelector('${X} .table-wrap').scrollTop=0`);
 let w = await W(); const s0 = await cellXY(0, 'Mã CT');
 await mouse('mousePressed', s0); await mouse('mouseMoved', [s0[0], w.bottom + 40]);
-await waitFor(`(w=>w.scrollTop+w.clientHeight>=w.scrollHeight-2)(document.querySelector('${X} .table-wrap'))&&cellSel.b.r===49`);
+await waitProgress(`(w=>w.scrollTop+w.clientHeight>=w.scrollHeight-2)(document.querySelector('${X} .table-wrap'))&&cellSel.b.r===49`, DRAG);
 const w2 = await W(), b2 = await ev(`JSON.stringify(cellSel.b)`).then(JSON.parse);
 await mouse('mouseReleased', [s0[0], w.bottom + 40]); await idle();
 ok('drag below the box auto-scrolls to the end, block reaches row 49 (above the sticky total)', w.sh > w.ch && w2.st + w2.ch >= w2.sh - 2 && b2.r === 49 && b2.c === 1, { st: w2.st, b2 });
@@ -559,7 +560,7 @@ ok('Tất cả xn/so: 3 sổ', (await nrows()) === 3 && JSON.stringify((await hb
 await shot('51-xn-so-tatca.png');
 // 'ngay': a two-digit year typed is year 26, not 1926
 await setVal(`${X} [data-rep=xn] [name=nhom]`, 'ngay'); await setVal(`${X} [data-rep=xn] [name=tu]`, '0026-12-01'); await idle();
-ok('ngay: year 0026 typed -> caption says 0026, not 1926', /^Khối lượng xuất theo ngày, 01\/12\/0026 – /.test((await days()).cap) && await noScroll(), (await days()).cap);
+ok('ngay: year 0026 typed -> unreadable (years 1990-2100), not read as 1926', /Từ ngày không đọc được/.test(await status()) && await noScroll(), await status());
 await setVal(`${X} [data-rep=xn] [name=tu]`, '2026-12-01'); await setVal(`${X} [data-rep=xn] [name=nhom]`, 'ct'); await idle();
 // In phiếu of a row of another sổ (Tất cả list), with an add row being typed on Xuất kho
 await click('#tab-xk'); await idle(); await click('#panel-xk [data-act=add]'); await idle();

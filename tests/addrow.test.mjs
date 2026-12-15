@@ -7,16 +7,19 @@ const FAKE = `window.mx=41;Object.assign(cfg,{dupBG:false,insertErr:null,listErr
 const LSX={T0001:{ma_stt:'T0001',ma_ct:'CT-AH01',ten_ct:'Nhà xưởng An Hạ',hang_muc:'Kèo thép',don_vi_gia_cong:'Xưởng 1',ten_mat_hang:'Bản mã',quy_cach:'200*10',chieu_dai:'PL10*320',dvt:'Tấm',so_luong:12,trong_luong_rieng:'94.2'},
   T0002:{ma_stt:'T0002',ten_mat_hang:'B2',so_luong:1,trong_luong_rieng:'1'}};
 const rowsFor=t=>Array.from({length:8},(_,i)=>({id:100-i,loai:'GCN',ma_stt:'T00'+(40-i),so_lenh_sx:'LSX-01',ten_ct:'Nhà xưởng An Hạ',ma_ct:'CT-AH01',ten_mat_hang:'Bản mã',so_luong:12,trong_luong_rieng:94.2,tong_khoi_luong:1130.4,tham_chieu:'BK-12',so_pxk:'PXK-01',ngay_xk:'2026-12-01'}));
-cfg.delay=q=>cfg.allDelay+(q.ops.some(o=>o[0]==='range')?cfg.listDelay:q.ops.some(o=>o[0]==='insert')?cfg.insDelay:0);
-window.onWrite=q=>{if(!q.ops.some(o=>o[0]==='insert'))return;if(cfg.insertErr)return{data:null,error:cfg.insertErr};if(q.t==='lenh_sx')mx++;};
+const ADD=o=>o[0]==='insert'||o[0]==='upsert';
+cfg.delay=q=>cfg.allDelay+(q.ops.some(o=>o[0]==='range')?cfg.listDelay:q.ops.some(ADD)?cfg.insDelay:0);
+window.onWrite=q=>{if(!q.ops.some(ADD))return;if(cfg.insertErr)return{data:null,error:cfg.insertErr};if(q.t==='lenh_sx')mx++;};
 window.handle=function(q){const has=(op)=>q.ops.find(o=>o[0]===op);
   if(q.t==='lenh_sx'&&has('filter')){const n=+has('filter')[3].match(/\\{(\\d)\\}/)[1];return{data:n===4?[{ma_stt:'T'+String(mx).padStart(4,'0')}]:[],error:null};}
   if(q.t==='lenh_sx'&&has('in'))return{data:has('in')[2].filter(m=>LSX[m]).map(m=>LSX[m]),error:null};
   if(q.t==='lenh_sx'&&has('maybeSingle')){const e=q.ops.filter(o=>o[0]==='eq').find(o=>o[1]==='ma_stt');return{data:LSX[e[2]]||null,error:null};}
   if(cfg.listErr&&has('range'))return{data:null,error:{message:'Failed to fetch'},count:null};
-  if(q.t==='ban_giao')return{data:cfg.dupBG?[{id:5}]:[],error:null};
+  if(q.t==='ban_giao')return{data:cfg.dupBG?[{id:5,ma_stt:'T0001'}]:[],error:null};
   return{data:cfg.emptyLists?[]:rowsFor(q.t),error:null,count:cfg.emptyLists?0:8};};`;
 const P = '#panel-xk', L = '#panel-lsx', B = '#panel-bg';
+// `${HOLD}<predicate>`: queries matching it wait until the page calls release(), so 'while in flight' races are certain
+const HOLD = 'window.__hold=new Promise(r=>{window.release=r});cfg.gate=q=>';
 const helpers = app => ({
   focused: () => app.ev(`document.activeElement.name || document.activeElement.textContent`),
   addOpen: (p = P) => app.ev(`!!document.querySelector('${p} tr.addrow')`),
@@ -37,12 +40,12 @@ const helpers = app => ({
   await click(L + ' [data-act=add]'); await idle();
   const cells = await ev(`(()=>{const tr=document.querySelector('${L} tbody tr');const ths=[...document.querySelectorAll('${L} thead th')].map(t=>t.textContent);
     return [tr.classList.contains('addrow'),[...tr.children].map((td,i)=>ths[i]+(td.querySelector('input')?'=['+td.querySelector('input').name+':'+td.querySelector('input').type+']':td.classList.contains('act')?'=(Lưu/Hủy)':'=(read-only)')).join(' | ')]})()`);
-  ok('lsx: the add row is the first tbody row, one typed input per column, Lưu/Hủy first', cells[0] && cells[1] === 'Thao tác=(Lưu/Hủy) | Số Lệnh SX=[so_lenh_sx:text] | Ngày ban hành lệnh=[ngay_ban_hanh:date] | Số lần ban hành=[so_lan_ban_hanh:text] | Mã CT=[ma_ct:text] | Tên CT=[ten_ct:text] | Hạng Mục=[hang_muc:text] | Đơn vị gia công=[don_vi_gia_cong:text] | Loại hình sản xuất=[loai_hinh_sx:text] | Mã STT=[ma_stt:text] | Chủng loại=[chung_loai:text] | Tên mặt hàng=[ten_mat_hang:text] | Quy cách=[quy_cach:text] | Chiều dài=[chieu_dai:text] | ĐVT=[dvt:text] | Số lượng=[so_luong:number] | Trọng lượng riêng=[trong_luong_rieng:number] | Tổng khối lượng=[tong_khoi_luong:number] | Ghi chú=[ghi_chu:text]', cells);
+  ok('lsx: the add row is the first tbody row, one typed input per column, Lưu/Hủy first', cells[0] && cells[1] === 'Thao tác=(Lưu/Hủy) | Số Lệnh SX=[so_lenh_sx:text] | Ngày ban hành lệnh=[ngay_ban_hanh:text] | Số lần ban hành=[so_lan_ban_hanh:text] | Mã CT=[ma_ct:text] | Tên CT=[ten_ct:text] | Hạng Mục=[hang_muc:text] | Đơn vị gia công=[don_vi_gia_cong:text] | Loại hình sản xuất=[loai_hinh_sx:text] | Mã STT=[ma_stt:text] | Chủng loại=[chung_loai:text] | Tên mặt hàng=[ten_mat_hang:text] | Quy cách=[quy_cach:text] | Chiều dài=[chieu_dai:text] | ĐVT=[dvt:text] | Số lượng=[so_luong:text] | Trọng lượng riêng=[trong_luong_rieng:text] | Tổng khối lượng=[tong_khoi_luong:text] | Ghi chú=[ghi_chu:text]', cells);
   ok('lsx: focus on Số Lệnh SX, Mã STT prefilled T0042', (await focused()) === 'so_lenh_sx' && (await val(L, 'ma_stt')) === 'T0042');
   const order = [await focused()];
   for (let i = 0; i < 8; i++) { await key('Tab'); order.push(await focused() + ':' + await ev(`document.activeElement.type`)); }
   await key('Tab', 8); order.push('(shift)' + await focused());
-  ok('lsx: Tab order follows the columns, Shift+Tab goes back', order.join(' > ') === 'so_lenh_sx > ngay_ban_hanh:date > so_lan_ban_hanh:text > ma_ct:text > ten_ct:text > hang_muc:text > don_vi_gia_cong:text > loai_hinh_sx:text > ma_stt:text > (shift)loai_hinh_sx', order);
+  ok('lsx: Tab order follows the columns, Shift+Tab goes back', order.join(' > ') === 'so_lenh_sx > ngay_ban_hanh:text > so_lan_ban_hanh:text > ma_ct:text > ten_ct:text > hang_muc:text > don_vi_gia_cong:text > loai_hinh_sx:text > ma_stt:text > (shift)loai_hinh_sx', order);
   await typeIn(L, 'so_lenh_sx', 'LSX-<b>9');
   await typeIn(L, 'ten_mat_hang', 'Bản mã');
   await typeIn(L, 'so_luong', '4');
@@ -52,7 +55,7 @@ const helpers = app => ({
   ok('lsx: Tab from the last cell (Ghi chú) wraps to the first', (await focused()) === 'so_lenh_sx');
   await shot('07-inline-lsx.png');
   await key('Enter'); await idle();
-  ok('lsx Enter: insert payload (date = today, Tổng KL = SL x TLR, empty -> null, loai GCN)', JSON.stringify(await ev(`inserts.at(-1)`)) === JSON.stringify({ t: 'lenh_sx', payload: { so_lenh_sx: 'LSX-<b>9', ngay_ban_hanh: '2026-12-14', so_lan_ban_hanh: null, ma_ct: null, ten_ct: null, hang_muc: null, don_vi_gia_cong: null, loai_hinh_sx: null, ma_stt: 'T0042', chung_loai: null, ten_mat_hang: 'Bản mã', quy_cach: null, chieu_dai: null, dvt: null, so_luong: 4, trong_luong_rieng: 10, tong_khoi_luong: 40, ghi_chu: null, loai: 'GCN' } }), await ev(`inserts.at(-1)`));
+  ok('lsx Enter: insert payload (date = today, Tổng KL = SL x TLR, empty -> null, loai GCN)', JSON.stringify(await ev(`inserts.at(-1)`)) === JSON.stringify({ t: 'lenh_sx', payload: [{ so_lenh_sx: 'LSX-<b>9', ngay_ban_hanh: '2026-12-14', so_lan_ban_hanh: null, ma_ct: null, ten_ct: null, hang_muc: null, don_vi_gia_cong: null, loai_hinh_sx: null, ma_stt: 'T0042', chung_loai: null, ten_mat_hang: 'Bản mã', quy_cach: null, chieu_dai: null, dvt: null, so_luong: 4, trong_luong_rieng: 10, tong_khoi_luong: 40, ghi_chu: null, loai: 'GCN' }] }), await ev(`inserts.at(-1)`));
   ok('lsx after save: a new add row with the next Mã STT T0043, focus on Số Lệnh SX, toast', (await app.ev(`!!document.querySelector('${L} tbody tr.addrow')`)) && (await val(L, 'ma_stt')) === 'T0043' && (await focused()) === 'so_lenh_sx' && (await ev(`document.getElementById('toast').textContent`)) === 'Đã thêm dòng T0042.');
   ok('lsx after save: the other lists are marked stale', JSON.stringify(await ev(`Object.fromEntries(Object.entries(state.lists).map(([k,v])=>[k,v.stale]))`)) === '{"lsx":false,"bg":true,"xk":true}');
   await key('Escape'); await idle();
@@ -69,7 +72,7 @@ const helpers = app => ({
     dates.push(await val('#panel-' + t, f));
     if (t !== 'xk') await ev(`cancelAll('${t}')`);
   }
-  ok('default date = today (frozen 2026-12-14) in Lệnh SX, Bàn giao, Xuất kho', dates.join() === '2026-12-14,2026-12-14,2026-12-14' && (await ev(`isoToday()`)) === '2026-12-14', dates);
+  ok('default date = today (frozen 2026-12-14) in Lệnh SX, Bàn giao, Xuất kho', dates.join() === '14/12/2026,14/12/2026,14/12/2026' && (await ev(`isoToday()`)) === '2026-12-14', dates);
   await ev(`showTab('xk')`); await idle();
   const lhx = [await val(P, 'loai_hinh_xuat')];
   for (const so of ['XCT', 'DC']) { await ev(`setLoai('${so}')`); await idle(); await click(P + ' [data-act=add]'); await idle(); lhx.push(await val(P, 'loai_hinh_xuat')); }
@@ -90,9 +93,11 @@ const helpers = app => ({
   }
   await shot('08-inline-xk.png');
   await key('Enter'); await idle();
-  ok('xk Enter: insert payload (Mã STT upper-cased, lookup columns not sent)', JSON.stringify(await ev(`inserts.at(-1)`)) === JSON.stringify({ t: 'xuat_kho', payload: { tham_chieu: 'BK-12/26', ngay_xk: '2026-12-12', so_pxk: 'PXK-0458', loai_hinh_xuat: 'Xuất gia công ngoài', hinh_thuc_xuat: 'Xe công ty', ma_stt: 'T0001', ghi_chu: 'dòng 1', so_lenh_xuat: 'LX-88', so_lenh_van_chuyen: null, bo_phan_nhan: 'Xưởng MP', so_xe: null, nguoi_lap_phieu: null, nguoi_van_chuyen: null, bao_ve: null, thu_kho: 'Lê Thị Cúc', ghi_chu_2: null, loai: 'GCN' } }), await ev(`inserts.at(-1)`));
+  const xkIns = await ev(`inserts.at(-1)`), xkCid = xkIns.payload[0].client_id;
+  delete xkIns.payload[0].client_id;
+  ok('xk Enter: insert payload (Mã STT upper-cased, lookup columns not sent, a client_id)', /^[0-9a-f-]{36}$/.test(xkCid) && JSON.stringify(xkIns) === JSON.stringify({ t: 'xuat_kho', payload: [{ tham_chieu: 'BK-12/26', ngay_xk: '2026-12-12', so_pxk: 'PXK-0458', loai_hinh_xuat: 'Xuất gia công ngoài', hinh_thuc_xuat: 'Xe công ty', ma_stt: 'T0001', ghi_chu: 'dòng 1', so_lenh_xuat: 'LX-88', so_lenh_van_chuyen: null, bo_phan_nhan: 'Xưởng MP', so_xe: null, nguoi_lap_phieu: null, nguoi_van_chuyen: null, bao_ve: null, thu_kho: 'Lê Thị Cúc', ghi_chu_2: null, loai: 'GCN' }] }), xkIns);
   const hdr = await ev(`[...document.querySelectorAll('${P} .addrow input')].filter(i=>i.value).map(i=>i.name+'='+i.value).join(', ')`);
-  ok('xk: the next row copies the header values', hdr === 'tham_chieu=BK-12/26, ngay_xk=2026-12-12, so_pxk=PXK-0458, loai_hinh_xuat=Xuất gia công ngoài, hinh_thuc_xuat=Xe công ty, so_lenh_xuat=LX-88, bo_phan_nhan=Xưởng MP, thu_kho=Lê Thị Cúc', hdr);
+  ok('xk: the next row copies the header values', hdr === 'tham_chieu=BK-12/26, ngay_xk=12/12/2026, so_pxk=PXK-0458, loai_hinh_xuat=Xuất gia công ngoài, hinh_thuc_xuat=Xe công ty, so_lenh_xuat=LX-88, bo_phan_nhan=Xưởng MP, thu_kho=Lê Thị Cúc', hdr);
   ok('xk: ...but not Mã STT and Ghi chú', (await val(P, 'ma_stt')) === '' && (await val(P, 'ghi_chu')) === '');
   // error keeps the row
   await ev(`cfg.insertErr={code:'22007',message:'invalid input syntax for type date'}`);
@@ -112,7 +117,7 @@ const helpers = app => ({
   ok('bg duplicate Mã STT blocked: message, no insert, row kept, focus + red on Mã STT', (await status(B)) === 'Mã STT T0001 đã có dòng Bàn giao. Hãy tìm dòng đó và bấm Sửa thay vì thêm dòng mới.' &&
     (await ev(`inserts.length`)) === before && (await ev(`!!document.querySelector('${B} tr.addrow')`)) && (await focused()) === 'ma_stt' && (await ev(`document.querySelector('${B} .addrow [name=ma_stt]').getAttribute('aria-invalid')`)) === 'true', await status(B));
   await ev(`cfg.dupBG=false`); await click(B + ' .addrow [data-row=save]'); await idle();
-  ok('bg: no duplicate, Lưu button inserts', JSON.stringify(await ev(`inserts.at(-1)`)) === JSON.stringify({ t: 'ban_giao', payload: { so_phieu_bg: null, ma_stt: 'T0001', muc_dich_bg: null, ngay_bg: '2026-12-14', nguoi_giao: null, nguoi_nhan: null, muc_dich: null, loai: 'GCN' } }), await ev(`inserts.at(-1)`));
+  ok('bg: no duplicate, Lưu button inserts', JSON.stringify(await ev(`inserts.at(-1)`)) === JSON.stringify({ t: 'ban_giao', payload: [{ so_phieu_bg: null, ma_stt: 'T0001', muc_dich_bg: null, ngay_bg: '2026-12-14', nguoi_giao: null, nguoi_nhan: null, muc_dich: null, loai: 'GCN' }] }), await ev(`inserts.at(-1)`));
   await shot('09-inline-bg.png');
 
   // ----- layout -----
@@ -154,11 +159,13 @@ const helpers = app => ({
   // inputs read-only during save; Esc during save -> no new row afterwards
   await type('T0001'); await looked(P, 'Bản mã');
   const n0 = await nIns();
-  await ev(`cfg.insDelay=400`);
+  // hold the write until the checks below are done (no timing window)
+  await ev(`window.release=null;cfg.gate=q=>q.ops.some(ADD)?new Promise(r=>{window.release=r}):null`);
   await key('Enter');
-  ok('during save: the row inputs are read-only', await waitFor(`[...document.querySelectorAll('${P} .addrow input')].every(i=>i.readOnly)`));
-  await key('Escape'); await idle();
-  await ev(`cfg.insDelay=0`);
+  await waitFor(`!!window.release`); // the save reached its write and is held there
+  ok('during save: the row inputs are read-only', await ev(`[...document.querySelectorAll('${P} .addrow input')].every(i=>i.readOnly)`));
+  await key('Escape');
+  await ev(`cfg.gate=null;release()`); await idle();
   ok('Esc during save: the save completes once, no add row reopened afterwards', !(await addOpen()) && (await nIns()) - n0 === 1, [await addOpen(), (await nIns()) - n0]);
   // cancel keeps the search status
   await search(P, 'BK');
@@ -197,11 +204,11 @@ const helpers = app => ({
   ok('search reload: the typed add row is still there, text kept', (await addOpen()) && (await val(P, 'ghi_chu')).endsWith('typed-B'), await val(P, 'ghi_chu'));
   await search(P, '');
   // Thêm while a list load is in flight
-  await ev(`cfg.listDelay=500; loadList('xk'); 0`);
+  await ev(`${HOLD}q.ops.some(o=>o[0]==='range')?__hold:null; loadList('xk'); 0`); // held until release()
   await app.waitFor(`__inflight>0`);
-  await click(P + ' [data-act=add]'); await type('typed-C'); await idle();
+  await click(P + ' [data-act=add]'); await type('typed-C'); await ev(`cfg.gate=null;release()`); await idle();
   ok('Thêm during an in-flight list load: the new row is still there after the load', (await addOpen()) && (await ev(`[...document.querySelectorAll('${P} .addrow input')].some(i=>i.value==='typed-C')`)));
-  await ev(`cfg.listDelay=0;cancelAll('xk')`); await idle();
+  await ev(`cancelAll('xk')`); await idle();
   // insert ok, then the list reload fails
   await click(P + ' [data-act=add]'); await idle();
   await typeIn(P, 'ma_stt', 'T0001'); await looked(P, 'Bản mã');
@@ -225,29 +232,29 @@ const helpers = app => ({
   await ev(`showTab('xk')`); await idle();
   await click(P + ' [data-act=add]'); await idle();
   await ev(`paste('${P} tr.addrow [name=ma_stt]', 'T0001\\nT0002')`); await idle();
-  await ev(`cfg.allDelay=300`);
+  await ev(`${HOLD}q.ops.some(ADD)?__hold:null`); // the row write waits until release()
   await ev(`document.querySelector('${P} tr.addrow [name=ma_stt]').focus()`); await key('Enter');
   await waitFor(`__inflight>0`);
-  await click(P + ' [data-act=saveall]'); await idle();
+  await click(P + ' [data-act=saveall]'); await ev(`cfg.gate=null;release()`); await idle();
   const sent = (await ev(`inserts.flatMap(i=>[].concat(i.payload).map(p=>p.ma_stt))`));
   ok('Enter then Lưu tất cả during that save: no Mã STT inserted twice', sent.filter(m => m === 'T0001').length === 1 && new Set(sent).size === sent.length, sent);
-  await ev(`cfg.allDelay=0;inserts.length=0;cancelAll('xk')`); await idle();
+  await ev(`inserts.length=0;cancelAll('xk')`); await idle();
   // 2. LSX: an Excel cell with a line break (quoted) stays one row
   await ev(`showTab('lsx')`); await idle();
   await click(L + ' [data-act=add]'); await idle();
   const row = (a, note) => ['LSX-1', '1/5/2026', '1', 'CT', 'TenCT', 'HM', 'DV', 'LH', a, 'CL', 'Ban ma', 'QC', 'CD', 'Tam', '2', '3', '6', note].join('\t');
   await ev(`paste('${L} tr.addrow [name=so_lenh_sx]', ${JSON.stringify(row('T0500', '"dong 1\ndong 2"') + '\n' + row('T0501', 'x') + '\n')})`); await idle();
   let rs = await rowsOf(L);
-  ok('quoted multi-line Excel cell: 2 rows, the line break kept inside Ghi chú as a space', rs.length === 2 && rs[0].ma_stt === 'T0500' && rs[0].ghi_chu === 'dong 1 dong 2' && rs[0].ngay_ban_hanh === '2026-01-05' && rs[1].ma_stt === 'T0501' && rs[1].ghi_chu === 'x', rs);
+  ok('quoted multi-line Excel cell: 2 rows, the line break kept inside Ghi chú as a space', rs.length === 2 && rs[0].ma_stt === 'T0500' && rs[0].ghi_chu === 'dong 1 dong 2' && rs[0].ngay_ban_hanh === '05/01/2026' && rs[1].ma_stt === 'T0501' && rs[1].ghi_chu === 'x', rs);
   await ev(`cancelAll('lsx')`); await idle();
   // 3. number edge strings pasted into Số lượng
   await click(L + ' [data-act=add]'); await idle();
   const got = [];
   for (const s of ['+5', '1.', '0x1A', '-0,125', '1,130', '1.130', '12,50']) {
     await ev(`paste('${L} tr.addrow [name=so_luong]', ${JSON.stringify(s + '\t')})`);
-    got.push(await ev(`(i=>i.value+(i.dataset.pastebad!=null?' (flagged)':''))(document.querySelector('${L} tr.addrow [name=so_luong]'))`));
+    got.push(await ev(`(i=>i.value+(i.dataset.bad!=null?' (flagged)':''))(document.querySelector('${L} tr.addrow [name=so_luong]'))`));
   }
-  ok('pasted numbers: +5, 1., 0x1A (flagged), -0,125, 1,130, 1.130, 12,50', JSON.stringify(got) === JSON.stringify(['5', '1', ' (flagged)', '-0.125', '1130', '1.130', '12.50']), got);
+  ok('pasted numbers (shown vi-VN, no grouping): +5, 1., 0x1A (flagged), -0,125, 1,130, 1.130, 12,50', JSON.stringify(got) === JSON.stringify(['5', '1', ' (flagged)', '-0,125', '1130', '1,13', '12,5']), got);
   await ev(`cancelAll('lsx')`); await idle();
   // 4. a blank line inside the paste: a blank row that blocks Lưu tất cả
   await click(L + ' [data-act=add]'); await idle();
@@ -261,12 +268,12 @@ const helpers = app => ({
   await ev(`showTab('xk')`); await idle();
   await click(P + ' [data-act=add]'); await idle();
   await ev(`paste('${P} tr.addrow [name=ma_stt]', 'T0001\\tCL\\tTM\\tCD\\tQC\\tDVT\\t1\\t1\\t1\\tnote-old')`); await idle();
-  await ev(`cfg.allDelay=300`); await click(P + ' [data-act=saveall]');
+  await ev(`${HOLD}q.ops.some(ADD)?__hold:null`); await click(P + ' [data-act=saveall]');
+  await waitFor(`__inflight>0`);
   ok('paste during Lưu tất cả is swallowed (handled)', await ev(`paste('${P} tr.addrow [name=ghi_chu]', 'note-new\\tSLX')`));
-  await idle();
+  await ev(`cfg.gate=null;release()`); await idle();
   const saved = await ev(`inserts.flatMap(i=>[].concat(i.payload).map(p=>p.ghi_chu+'/'+p.so_lenh_xuat))`);
   ok('...the save sends what was there at the click, rows closed afterwards', JSON.stringify(saved) === '["note-old/null"]' && (await ev(`document.querySelectorAll('${P} tr.addrow').length`)) === 0, saved);
-  await ev(`cfg.allDelay=0`);
   ok('no console errors (races / paste)', app.errors().length === 0, app.logs);
 }
 await done();

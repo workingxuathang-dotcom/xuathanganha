@@ -200,8 +200,8 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: .875rem; w
   font: inherit; color: var(--ink); background: #fff; width: 100%; min-width: 7rem; min-height: 30px;
   padding: .15rem .35rem; border: 1px solid var(--field); border-radius: 3px;
 }
-.grid td.in input[type=number] { min-width: 5.5rem; text-align: right; }
-.grid td.in input[type=date] { min-width: 8.5rem; }
+.grid td.in input.num { min-width: 5.5rem; text-align: right; }
+.grid td.in input.date { min-width: 8.5rem; }
 .grid td.in input[name=ma_stt] { min-width: 6rem; font-weight: 700; border: 2px solid var(--so); }
 .grid td.in input:focus-visible { outline-offset: 0; }
 .grid td.in input[aria-invalid=true] { border: 2px solid var(--danger); }

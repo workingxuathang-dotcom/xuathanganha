@@ -8,7 +8,15 @@ import { pathToFileURL } from 'node:url';
 
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const INDEX = pathToFileURL(path.join(import.meta.dirname, '..', 'web', 'index.html')).href;
-const CALL_TIMEOUT = 30000;
+const CALL_TIMEOUT = 30000, BOOT_TIMEOUT = 30000;
+// The page's CDN libraries are served from ./vendor (see vendor/README.md); the browser still checks their SRI hashes.
+const VENDOR = {
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js': 'supabase.js',
+  'https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js': 'chart.umd.min.js',
+};
+const vendorBody = Object.fromEntries(Object.values(VENDOR).map(f => [f, fs.readFileSync(path.join(import.meta.dirname, 'vendor', f))]));
+// No network at all: every host name fails to resolve (CDP still reaches 127.0.0.1 by address).
+const NO_NET = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1';
 export const NOW = '2026-12-14T09:00:00+07:00';
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -25,7 +33,10 @@ export async function done() {
   if (failed || !passed) process.exitCode = 1;
 }
 // A thrown error (CDP timeout, waitFor timeout) ends the script: never leave Chrome or its profile behind.
-process.on('exit', () => { for (const a of apps) a.killSync(); });
+process.on('exit', code => {
+  for (const a of apps) a.killSync();
+  if (code === 13) console.error('FAIL the test stopped while still waiting on something that can never finish (unsettled top-level await)');
+});
 
 // ---------- page-side code ----------
 // Frozen clock: Date starts at `now` and keeps running, so timers and debounces still work.
@@ -38,7 +49,7 @@ const clockScript = now => `(() => { const R = Date, off = R.parse(${JSON.string
 //   writes (insert/upsert/update/delete): recorded in window.writes (inserts also in window.inserts), then
 //     window.onWrite(q) if a test defines it and it returns a result, else the default below;
 //   everything else: window.handle(q), defined by each test.
-// cfg.delay (ms or q => ms) delays the answer. window.__idle() resolves when no query is in flight.
+// cfg.delay (ms or q => ms) delays the answer; cfg.gate (q => promise or nothing) holds it until the promise settles. window.__idle() resolves when no query is in flight.
 const FAKE_BASE = `(()=>{window.inserts=[];window.writes=[];window.qlog=[];window.store={};window.__inflight=0;window.cfg={};
 window.confirmCalls=0;window.confirm=m=>{confirmCalls++;window.lastConfirm=m;return true};
 window.__copied=null;window.addEventListener('copy',e=>{__copied=e.clipboardData.getData('text/plain')});
@@ -52,14 +63,15 @@ window.fakeWrite=function(q,w){const [op,arg,opt={}]=w,sel=q.ops.some(o=>o[0]===
   return{data:sel?clone(out):null,error:null};};
 function run(q){qlog.push(q.t+':'+q.ops.map(o=>o[0]).join(','));const w=q.ops.find(o=>WR.includes(o[0]));
   if(w){writes.push({t:q.t,op:w[0],payload:clone(w[1]),opts:clone(w[2]),ops:clone(q.ops.filter(o=>o!==w))});
-    if(w[0]==='insert')inserts.push({t:q.t,payload:clone(w[1])});
+    if(w[0]==='insert'||w[0]==='upsert')inserts.push({t:q.t,payload:clone(w[1])}); // rows added (Xuất kho adds by upsert)
     const r=window.onWrite&&onWrite(q);return r!==undefined?r:fakeWrite(q,w);}
   return handle(q);}
 function mk(q){const b=new Proxy({},{get(_,k){if(k==='then')return(res,rej)=>{__inflight++;const d=typeof cfg.delay==='function'?cfg.delay(q):cfg.delay;
-  return new Promise(r=>setTimeout(r,d||0)).then(()=>run(q)).finally(()=>__inflight--).then(res,rej);};
+  return new Promise(r=>setTimeout(r,d||0)).then(()=>cfg.gate&&cfg.gate(q)).then(()=>run(q)).finally(()=>__inflight--).then(res,rej);};
   return(...a)=>{q.ops.push([k,...a]);return b}}});return b}
 window.db={from:t=>mk({t,ops:[]}),rpc:(f,a,o)=>mk({t:'rpc:'+f,args:a,opts:o,ops:[]}),auth:{signOut(){}}};
 window.handle=q=>({data:[],error:null,count:0});
+window.__progress=(cond,prog,stall)=>new Promise(res=>{let last=prog(),n=0;const f=()=>{if(cond())return res(true);const v=prog();if(v!==last){last=v;n=0;}else if(++n>stall)return res(false);requestAnimationFrame(f);};requestAnimationFrame(f);});
 window.__idle=()=>new Promise(res=>{const chk=()=>__inflight?setTimeout(chk,5):requestAnimationFrame(()=>requestAnimationFrame(()=>__inflight?setTimeout(chk,5):res(true)));chk();});
 window.paste=(sel,text)=>{const el=typeof sel==='string'?document.querySelector(sel):sel;el.focus();const dt=new DataTransfer();dt.setData('text/plain',text);return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));};
 window.rowVals=(p,names)=>[...document.querySelectorAll(p+' tr.addrow')].map(tr=>names.map(n=>{const i=tr.querySelector('[name='+n+']');return i?i.value:(tr.querySelector('td[data-k='+n+']')||{}).textContent}));})();`;
@@ -81,11 +93,11 @@ async function waitPort(prof, chrome) {
 export async function openApp({ now = NOW, width = 1366, height = 768, fake = '' } = {}) {
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'kho-test-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof,
-    '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+    '--no-first-run', '--no-default-browser-check', NO_NET, 'about:blank'], { stdio: 'ignore' });
   const spawnErr = new Promise((_, rej) => chrome.once('error', e => rej(new Error('Cannot start Chrome at ' + CHROME + ' (set CHROME_PATH): ' + e.message))));
   let ws, port, browserPath, closed = false;
   const app = {
-    logs: [], width,
+    logs: [], bootLogs: [], netFails: [], served: [], width, tamper: null, blocked: [],
     killSync() { if (closed) return; closed = true; try { chrome.kill(); } catch { } apps.delete(app);
       try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { } },
     async close() {
@@ -104,7 +116,7 @@ export async function openApp({ now = NOW, width = 1366, height = 768, fake = ''
   ({ port, browser: browserPath } = await Promise.race([waitPort(prof, chrome), spawnErr]));
   const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page');
   ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('CDP WebSocket failed')); });
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = ws.onclose = () => rej(new Error('CDP WebSocket to Chrome failed to open')); });
   let id = 0; const pending = new Map();
   ws.onclose = () => { for (const [, p] of pending) p.reject(new Error('CDP connection closed')); pending.clear(); };
   ws.onmessage = e => {
@@ -113,7 +125,20 @@ export async function openApp({ now = NOW, width = 1366, height = 768, fake = ''
     if (m.method === 'Runtime.exceptionThrown') app.logs.push('EXCEPTION ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') app.logs.push('console.error ' + JSON.stringify(m.params.args.map(a => a.value ?? a.description)));
     if (m.method === 'Log.entryAdded') app.logs.push(m.params.entry.level + ' ' + m.params.entry.text + ' ' + (m.params.entry.url || ''));
+    if (m.method === 'Network.requestWillBeSent') urls.set(m.params.requestId, m.params.request.url);
+    if (m.method === 'Network.loadingFailed') app.netFails.push((urls.get(m.params.requestId) || '?') + ' ' + m.params.errorText + (m.params.blockedReason ? ' (' + m.params.blockedReason + ')' : ''));
+    if (m.method === 'Fetch.requestPaused') serveCdn(m.params).catch(e => app.netFails.push('serving ' + m.params.request.url + ': ' + e.message));
   };
+  const urls = new Map();
+  async function serveCdn({ requestId, request: { url } }) { // answer cdn.jsdelivr.net from ./vendor; app.block() patterns and unknown files fail
+    const file = VENDOR[url];
+    if (!file || app.blocked.some(re => re.test(url))) return send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+    let body = vendorBody[file];
+    if (app.tamper === file) body = Buffer.concat([body, Buffer.from('\n/* tampered */\n')]); // must be refused by the SRI check
+    app.served.push(file + (app.tamper === file ? ' (tampered)' : ''));
+    return send('Fetch.fulfillRequest', { requestId, responseCode: 200, body: body.toString('base64'), responseHeaders: [
+      { name: 'Content-Type', value: 'application/javascript; charset=utf-8' }, { name: 'Access-Control-Allow-Origin', value: '*' }] });
+  }
   function send(method, params = {}) {
     return new Promise((resolve, reject) => {
       const i = ++id;
@@ -140,10 +165,31 @@ export async function openApp({ now = NOW, width = 1366, height = 768, fake = ''
     if (k === 'Enter') await send('Input.dispatchKeyEvent', { type: 'char', key: k, text: '\r', modifiers: mods });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods });
   }
-  async function load() { // navigate, wait for the login screen (supabase-js from the CDN, no session), install the fake db
-    await send('Page.navigate', { url: INDEX });
-    await waitFor(`document.readyState==='complete'&&typeof setLoai==='function'&&!document.getElementById('login').hidden`, 20000)
-      .catch(e => { throw new Error('App did not reach its login screen (is cdn.jsdelivr.net reachable?)\n' + e.message); });
+  // Navigate and wait until the app shows its login screen (supabase-js loaded, no session). One retry; on failure
+  // the error carries what the page saw: its state, console errors and failed requests.
+  async function boot() {
+    const tries = [];
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      app.logs.length = 0; app.netFails.length = 0;
+      let step = 'Page.navigate';
+      try {
+        await send('Page.navigate', { url: INDEX });
+        step = 'wait for the login screen';
+        // the login screen, or the app's own error notice (e.g. a library failed to load): no point waiting 30 s for that
+        await waitFor(`document.readyState==='complete'&&typeof setLoai==='function'&&(!document.getElementById('login').hidden||!document.getElementById('notice').hidden)`, BOOT_TIMEOUT);
+        if (await ev(`!document.getElementById('login').hidden`)) return;
+        throw new Error('the app showed its error notice instead');
+      } catch (e) {
+        const page = await ev(`JSON.stringify({url:location.href,ready:document.readyState,supabase:typeof window.supabase,Chart:typeof window.Chart,app:typeof setLoai,
+          login:!document.getElementById('login')?.hidden,notice:document.getElementById('notice')?.hidden===false?document.getElementById('notice').textContent.trim().slice(0,200):null})`).catch(x => 'page not readable: ' + x.message);
+        tries.push(`attempt ${attempt}: ${step} failed: ${e.message.split('\n')[0]}\n    page: ${page}\n    console: ${JSON.stringify(app.logs)}\n    failed requests: ${JSON.stringify(app.netFails)}\n    served from vendor: ${JSON.stringify(app.served)}`);
+      }
+    }
+    throw new Error('App did not boot to its login screen (tried twice):\n  ' + tries.join('\n  '));
+  }
+  async function load() { // boot, check the supabase block, install the fake db
+    await boot();
+    app.bootLogs = [...app.logs];
     const blocked = await ev(`fetch(APP_CONFIG.SUPABASE_URL+'/rest/v1/').then(()=>false,()=>true)`);
     if (!blocked) throw new Error('*supabase.co* is not blocked');
     await ev(FAKE_BASE + '\n' + fake + '\n;' + FAKE_BOOT);
@@ -152,6 +198,12 @@ export async function openApp({ now = NOW, width = 1366, height = 768, fake = ''
   }
   Object.assign(app, {
     send, ev, key, waitFor, load,
+    // Wait for something an animation-frame loop drives (drag auto-scroll): done when cond holds, failed only when
+    // prog (e.g. scrollTop) stops changing for `stall` frames, so a slow, loaded machine just takes more frames.
+    waitProgress: async (cond, prog, stall = 120) => {
+      if (!(await ev(`__progress(()=>(${cond}),()=>(${prog}),${stall})`))) throw new Error(`waitProgress: no progress for ${stall} frames and still false: ${cond}  (progress: ${prog})`);
+      return true;
+    },
     idle: () => ev(`__idle()`),
     type: async t => { await send('Input.insertText', { text: t }); },
     mouse: (type, [x, y], mods = 0) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, modifiers: mods }),
@@ -162,7 +214,10 @@ export async function openApp({ now = NOW, width = 1366, height = 768, fake = ''
       return ev(`__copied`); },
     vp: (w, h, mobile = false) => { app.width = w; return send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile }); },
     noScroll: () => ev(`document.documentElement.scrollHeight<=innerHeight && document.documentElement.scrollWidth<=innerWidth && innerWidth===${app.width}`),
-    block: (extra = []) => send('Network.setBlockedURLs', { urls: ['*supabase.co*', ...extra] }), // the supabase block always stays
+    block: (extra = []) => { // the supabase block always stays; extra patterns also fail the vendored CDN files
+      app.blocked = extra.map(g => new RegExp('^' + g.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$'));
+      return send('Network.setBlockedURLs', { urls: ['*supabase.co*', ...extra] });
+    },
     errors: (ignore = /favicon/) => app.logs.filter(l => !ignore.test(l)),
     shot: async name => {
       if (process.env.SHOTS !== '1') return;
@@ -172,6 +227,8 @@ export async function openApp({ now = NOW, width = 1366, height = 768, fake = ''
     },
   });
   for (const d of ['Page', 'Runtime', 'Log', 'Network']) await send(d + '.enable');
+  await send('Fetch.enable', { patterns: [{ urlPattern: 'https://cdn.jsdelivr.net/*', requestStage: 'Request' }] });
+  await send('Network.setCacheDisabled', { cacheDisabled: true }); // every load goes through serveCdn (tamper / block cases)
   await app.block();
   await send('Emulation.setLocaleOverride', { locale: 'en-US' });
   await send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Ho_Chi_Minh' });

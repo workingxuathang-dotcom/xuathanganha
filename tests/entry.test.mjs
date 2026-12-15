@@ -34,9 +34,9 @@ ok('lsx: paste handled (default prevented)', await ev(`paste('${L} tr.addrow [na
 await idle();
 ok('lsx: 3 rows after paste', (await n(L)) === 3, await n(L));
 const lv = await ev(`rowVals('${L}',['so_lenh_sx','ngay_ban_hanh','ma_stt','ten_ct','chieu_dai','so_luong','trong_luong_rieng','tong_khoi_luong','ghi_chu'])`);
-ok('lsx row1: date 2026-01-06, 0,09->0.09, 1,08->1.08, STT T0051', JSON.stringify(lv[0]) === JSON.stringify(['LSX-01', '2026-01-06', 'T0051', 'Nhà xưởng A', 'PL10*320', '12', '0.09', '1.08', 'ghi chú 1']), lv[0]);
-ok('lsx row2: mm-dd-yy (en-US Excel), "1.000" read as 1 (single dot = decimal), Tổng KL from TLR x SL', lv[1][1] === '2026-01-06' && lv[1][2] === 'T0052' && Number(lv[1][5]) === 1 && lv[1][6] === '94.2' && lv[1][7] === '94.2', lv[1]);
-ok('lsx row3: ISO date, 1.130,4 -> 1130.4, HTML kept as text', lv[2][1] === '2026-01-07' && lv[2][3] === 'Nhà <b>B</b>' && lv[2][6] === '1130.4', lv[2]);
+ok('lsx row1: date 06/01/2026, 0,09 / 1,08 shown vi-VN, STT T0051', JSON.stringify(lv[0]) === JSON.stringify(['LSX-01', '06/01/2026', 'T0051', 'Nhà xưởng A', 'PL10*320', '12', '0,09', '1,08', 'ghi chú 1']), lv[0]);
+ok('lsx row2: mm-dd-yy (en-US Excel), "1.000" read as 1 (single dot = decimal), Tổng KL from TLR x SL', lv[1][1] === '06/01/2026' && lv[1][2] === 'T0052' && lv[1][5] === '1' && lv[1][6] === '94,2' && lv[1][7] === '94,2', lv[1]);
+ok('lsx row3: ISO date, 1.130,4 -> 1130.4, HTML kept as text', lv[2][1] === '07/01/2026' && lv[2][3] === 'Nhà <b>B</b>' && lv[2][6] === '1130,4', lv[2]);
 const bad = await ev(`(()=>{const i=document.querySelectorAll('${L} tr.addrow')[2].querySelector('[name=so_luong]');return [i.value,i.getAttribute('aria-invalid'),i.title]})()`);
 ok('lsx row3: "abc" in Số lượng -> empty, red, title shows pasted text', bad[0] === '' && bad[1] === 'true' && bad[2].includes('"abc"'), bad);
 ok('lsx: no HTML injected', await ev(`!document.querySelector('${L} tbody b')`));
@@ -87,9 +87,10 @@ await key('ArrowLeft'); ok('ArrowLeft inside text stays (caret moves)', (await f
 await ev(`confirmCalls=0`); await key('Escape');
 ok('Esc on typed row: confirm once, only that row closes', (await ev(`confirmCalls`)) === 1 && (await n(L)) === 2);
 // Enter on one of many saves only that row, no new row
+await setIn(L, 0, 'ten_mat_hang', 'Bản mã'); // an untouched Lệnh SX row is "dòng trống" and is not saved
 await ev(`inserts.length=0;document.querySelector('${L} tr.addrow [name=ma_stt]').focus()`); await key('Enter'); await idle();
 ins = await ev(`inserts`);
-ok('Enter saves just that row; other row stays; no auto row', ins.length === 1 && !Array.isArray(ins[0].payload) && (await n(L)) === 1, [ins.length, await n(L)]);
+ok('Enter saves just that row; other row stays; no auto row', ins.length === 1 && ins[0].payload.length === 1 && (await n(L)) === 1, [ins.length, await n(L)]);
 ok('focus moved to the remaining row', await ev(`!!document.activeElement.closest('${L} tr.addrow')`));
 // Hủy tất cả
 await ev(`confirmCalls=0;document.querySelector('${L} tr.addrow [name=ghi_chu]').focus()`); await type('x');
@@ -122,7 +123,7 @@ ok('xk: middle block mapped (U skipped), rows 1-2 only', JSON.stringify(mv.slice
 // block from Tham chiếu with read-only lookup columns in it
 await ev(`paste('${X} tr.addrow:nth-child(3) [name=tham_chieu]', 'BK-7\\t2 Tháng Giêng 2026\\tPXK-7\\tLH\\tHT\\tCT-IGN\\tTên IGN\\tHM IGN\\tT0006')`); await idle();
 const tv = (await ev(`rowVals('${X}',['tham_chieu','ngay_xk','loai_hinh_xuat','ma_stt','ma_ct'])`))[2];
-ok('xk: lookup columns in paste ignored, STT + lookup applied', JSON.stringify(tv) === JSON.stringify(['BK-7', '2026-01-02', 'LH', 'T0006', 'CT-06']), tv);
+ok('xk: lookup columns in paste ignored, STT + lookup applied', JSON.stringify(tv) === JSON.stringify(['BK-7', '02/01/2026', 'LH', 'T0006', 'CT-06']), tv);
 // E. one bad STT
 await setIn(X, 4, 'ma_stt', 'T9999');
 ok('xk: typed unknown STT flagged live', await waitFor(`document.querySelectorAll('${X} tr.addrow')[4].querySelector('td[data-k=ten_mat_hang]').textContent==='Không có trong Lệnh SX'`));
@@ -167,7 +168,7 @@ await ev(`showTab('lsx')`); await idle();
 await click(L + ' [data-act=add]'); await idle();
 ok('single cell into text: native paste (not handled)', !(await ev(`paste('${L} tr.addrow [name=ten_ct]', 'abc')`)));
 await ev(`paste('${L} tr.addrow [name=trong_luong_rieng]', '0,09')`);
-ok('single cell "0,09" into number -> 0.09', (await ev(`document.querySelector('${L} tr.addrow [name=trong_luong_rieng]').value`)) === '0.09');
+ok('single cell "0,09" into number -> 0,09', (await ev(`document.querySelector('${L} tr.addrow [name=trong_luong_rieng]').value`)) === '0,09');
 await ev(`paste('${L} tr.addrow [name=ngay_ban_hanh]', '31/02/2026')`);
 ok('impossible date 31/02 -> invalid', await ev(`document.querySelector('${L} tr.addrow [name=ngay_ban_hanh]').getAttribute('aria-invalid')==='true'`));
 
