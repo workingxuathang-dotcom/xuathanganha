@@ -34,7 +34,7 @@ body {
 .btn.danger:hover:not(:disabled) { background: #fdeceb; }
 .btn.sm { min-height: 30px; padding: .15rem .85rem; font-size: .8125rem; }
 .btn.chip { background: var(--so-tint); border-color: var(--so); font-size: .875rem; }
-.btn.chip:hover:not(:disabled) { background: var(--so-tint); filter: brightness(.95); }
+.btn.chip:hover:not(:disabled) { background: var(--so-tint); }
 .btn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; border-style: dashed; }
 @media (pointer: coarse) { .btn, .btn.sm { min-height: 44px; } }
 .step .btn { min-width: 40px; padding: .2rem .6rem; }
@@ -208,3 +208,123 @@ body {
 
 /* the white data cards sit softly on the gradient */
 .table-wrap, .bc-kpi, .bc-chart { border-radius: 12px; box-shadow: 0 1px 2px rgba(24, 34, 44, .08), 0 8px 20px -14px rgba(24, 34, 44, .25); }
+
+@media print { #app:not([hidden]) { display: block } }
+
+/* ======================================================================================================================
+   Data surfaces: numbers, charts and tables follow the Tổng quan dashboard (dash.css).
+   Tokens are the dashboard's own; the dashboard keeps its --g1..g3 inside .dash. Light text sits only on the dark glass
+   (KPI tiles, charts, table header + total row, lookup box, toast, error message). The table BODY stays light: 16:1 ink on white, and
+   the add-row inputs, the yellow / pink row states and the collab presence marks (collab.css) all assume a light cell.
+   Measured: white on the dark glass 9.3-14:1, --viz-muted 7.7:1 at worst, --viz-down 5.8:1, sổ colours 3.2-4.3:1 as graphics (>= 3).
+   ====================================================================================================================== */
+:root {
+  --viz-bg: radial-gradient(120% 95% at 0% 100%, #5a3050 0%, transparent 62%), linear-gradient(160deg, #343878 0%, #2a2d5e 100%);
+  --viz-solid: #2a2d5e; --viz-th: #33366f; --viz-ink: #fff; --viz-muted: #d8daf0;
+  --viz-line: rgba(255, 255, 255, .16); --viz-edge: rgba(255, 255, 255, .24); --viz-down: #ffaaa3; --viz-up: #8ae8b2;
+  --viz-shadow: 0 10px 30px rgba(4, 4, 24, .22);
+}
+/* the sổ colour as a graphic on the dark glass (the dashboard's set) */
+body { --so-viz: #5b8cff; }
+body[data-loai="DC"] { --so-viz: #e76624; } body[data-loai="GCN"] { --so-viz: #00a888; }
+body[data-bc="ALL"] { --so-viz: #c4c8cf; } body[data-bc="XCT"] { --so-viz: #5b8cff; }
+body[data-bc="DC"] { --so-viz: #e76624; } body[data-bc="GCN"] { --so-viz: #00a888; }
+
+.table-wrap { border-radius: 16px; }
+.bc-kpi, .bc-chart {
+  border-radius: 16px; color: var(--viz-ink); border: 1px solid var(--viz-edge); border-left: 4px solid var(--so-viz);
+  background-color: var(--viz-solid); background-image: var(--viz-bg); box-shadow: var(--viz-shadow);
+}
+.bc-chart { border-left-width: 1px; }
+.bc-kpi div + div { border-left-color: var(--viz-line); }
+.bc-band .bc-kpi div:nth-child(n+3) { border-top-color: var(--viz-line); }
+.bc-kpi dt, .bc-chart .cap, .bc-chart .none, .days .ticks, .bar .m, .hb .ten { color: var(--viz-muted); }
+.bc-kpi dd { font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.bc-kpi div { display: grid; grid-template-columns: auto auto; column-gap: .45rem; align-items: baseline; justify-content: start; }
+.bc-kpi dt { grid-column: 1 / -1; }
+.bc-kpi .sub { font-size: .75rem; font-weight: 400; color: var(--viz-muted); white-space: nowrap; letter-spacing: 0; }
+.bc-kpi .meter { align-self: center; width: 3.25rem; height: 6px; border-radius: 999px; background: rgba(6, 7, 28, .6);
+  background-image: linear-gradient(var(--so-viz), var(--so-viz)); background-repeat: no-repeat; background-size: var(--p) 100%; }
+.bc-kpi .neg dd, .bc-kpi .neg .sub { color: var(--viz-down); }
+.bc-kpi .flag, .hb .val .flag { color: var(--viz-down); }
+@media (min-width: 641px) and (min-height: 721px) { .bc-kpi dd { font-size: 1.5rem; line-height: 1.2; } }
+@media (max-width: 640px) { .bc-kpi .sub { display: none; } }
+@media (max-width: 899px) { .bc-kpi div { display: block; } }
+@media (min-width: 900px) and (max-height: 720px) { .bc-kpi .sub { display: none; } }
+/* bar pieces on the dark glass: đã xuất = the sổ colour, còn lại = a pale step of it, vượt = hatched in the dashboard's red */
+:is(.bc-chart, .bc-kpi) .done { background: var(--so-viz); }
+:is(.bc-chart, .bc-kpi) .left { background: color-mix(in srgb, var(--so-viz) 45%, #fff); }
+.bc-chart .over { background: repeating-linear-gradient(-45deg, var(--viz-down) 0 2px, var(--viz-solid) 2px 4px); }
+.hb .lab b { font-weight: 500; }
+.hb .track { background: rgba(6, 7, 28, .45); border-radius: 999px; overflow: hidden; }
+.hb .track i + i { border-left-color: var(--viz-solid); }
+.hb .track i:last-child { border-radius: 0; }
+.days .plot { border-bottom-color: rgba(255, 255, 255, .3); }
+.days i::before { background: var(--so-viz); border-radius: 6px 6px 0 0; }
+.days b, .bar .v { color: var(--viz-ink); font-weight: 600; }
+.bar .track { background: rgba(255, 255, 255, .10); border-radius: 8px 8px 0 0; }
+.bar .fill { background: var(--so-viz); border-radius: 8px 8px 0 0; }
+.bar .m { border-top-color: rgba(255, 255, 255, .3); }
+
+/* tables: the header and the total row are dark glass with white text and the sổ colour as a line; the body stays light */
+.grid th { background: var(--viz-th); color: var(--viz-ink); border-bottom: 3px solid var(--so-viz); }
+.grid th[aria-sort] { background: #444890; }
+.grid th :focus-visible, .grid th:focus-visible { outline-color: #fff; }
+.grid tfoot td { background: var(--viz-th); color: var(--viz-ink); border-top: 3px solid var(--so-viz); }
+.grid tfoot td.neg, .grid tfoot .flag { color: var(--viz-down); }
+.grid tbody tr:nth-child(even) td { background: #f5f4fb; }
+.grid tbody tr:hover td { background: color-mix(in srgb, var(--so) 10%, #fff); }
+
+/* messages, dialogs, toast */
+.status.error { width: fit-content; max-width: 100%; padding: .35rem .85rem; border-radius: 12px; border-left: 4px solid var(--viz-down);
+  background-color: var(--viz-solid); background-image: var(--viz-bg); color: var(--viz-ink); }
+.adm-ok { border-radius: 12px; }
+.f input, .f textarea, .f select { border-radius: 10px; }
+.grid td.in input { border-radius: 6px; }
+.pagego { border-radius: 10px; }
+dialog { border-radius: 20px; }
+dialog::backdrop { background: rgba(22, 20, 52, .6); }
+.dlg fieldset { border-radius: 12px; }
+.lookup { border-radius: 14px; border: 1px solid var(--viz-edge); border-left: 4px solid var(--so-viz); color: var(--viz-ink);
+  background-color: var(--viz-solid); background-image: var(--viz-bg); }
+.lookup dt { color: var(--viz-muted); }
+.lookup dd { font-weight: 500; font-variant-numeric: tabular-nums; }
+.lookup .warn { color: var(--viz-down); }
+#toast { border-radius: 999px; padding: .55rem 1.2rem; border: 1px solid var(--viz-edge); background-color: var(--viz-solid); background-image: var(--viz-bg); box-shadow: var(--viz-shadow); }
+
+/* ---------- compact header above the reports: topbar, report tabs, Sổ and Năm on one row, no caption ---------- */
+@media (min-width: 641px) { .panel { padding: .4rem .75rem .75rem; } }
+@media (min-width: 641px) and (pointer: fine) {
+  .topbar { padding-block: 6px 0; gap: .35rem .6rem; }
+  .crumb { height: 34px; line-height: 32px; font-size: .875rem; }
+  .so span, .so input:checked + span { min-height: 28px; }
+  .so legend { line-height: 28px; }
+  #logout { min-height: 30px; }
+  .avatar { width: 30px; height: 30px; }
+  #panel-baocao .seg { margin-bottom: .35rem; }
+  #panel-baocao .seg span { min-height: 30px; }
+  #panel-baocao .f select, #panel-baocao .f input, #panel-baocao .step .btn { min-height: 34px; }
+  #panel-baocao .toolbar { margin-bottom: .35rem; }
+}
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; }
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > :is(.seg, .toolbar) { margin: 0; }
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .seg { flex: 0 1 auto; min-width: 0; }
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .toolbar { flex-wrap: nowrap; align-items: center; gap: .5rem .9rem; }
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .toolbar .f { flex-direction: row; align-items: center; gap: .4rem; }
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .dash { flex: 0 0 100%; }
+/* the caption of the dashboard stays for screen readers; an error is shown */
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .status:not(.error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
+#panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .status.error { flex: 0 0 auto; margin: 0; }
+/* one row at 1366: the five report tabs are set a size smaller and Sổ / Năm are narrow, so all three groups fit beside each other */
+@media (min-width: 900px) and (pointer: fine) {
+  #panel-baocao .seg span { font-size: .8125rem; padding: 0 .7rem; }
+  #panel-baocao .toolbar[data-rep=dash] .bc-so select { width: 7.25rem; }
+  #panel-baocao .toolbar[data-rep=dash] .f .step input { width: 4.75rem; }
+  #panel-baocao .toolbar[data-rep=dash] .f { font-size: .75rem; }
+}
+/* From 1200px the dashboard's Sổ / Năm sit in the top bar's empty middle, right of the crumb ("Cấu kiện › Báo cáo" has a fixed width), so
+   the dashboard starts one row higher. Narrower, they stay on their own row under the tabs. */
+@media (min-width: 1200px) and (pointer: fine) {
+  #panel-baocao { position: relative; }
+  #panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .toolbar[data-rep=dash] { position: absolute; left: 13rem; top: -2.5rem; height: 36px; z-index: 1; }
+}

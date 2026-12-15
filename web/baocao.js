@@ -251,6 +251,9 @@ function renderBc(view, rows, tot, o) {
 
 const NFC = new Intl.NumberFormat('vi-VN', { notation: 'compact', maximumFractionDigits: 1 }); // short chart labels: "46,3 N", "1,2 Tr"
 const PCT = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
+// Weight in tấn (kg / 1000), fewer decimals as it grows: "427", "42,7", "4,27". The one formatter of the dashboard (dash.js) and the KPI tiles.
+const TANF = [0, 1, 2].map(d => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const fmtTan = kg => { const t = kg / 1000, a = Math.abs(t); return TANF[a >= 100 ? 0 : a >= 10 ? 1 : 2].format(t); };
 const n6 = v => Math.round((Number(v) || 0) * 1e6) / 1e6; // a float sum: -1e-13 is zero, not "vượt"
 // Nothing ordered: no percentage. 99,96% is not shown as 100% while something is left, nor 100,04% once past the order.
 const pctDone = (l, x, con) => l > 0 ? PCT.format(con > 0 ? Math.min(x / l, .999) : con < 0 ? Math.max(x / l, 1.001) : 1) : '—';
@@ -261,9 +264,11 @@ const BC_CHART = { ct: bcHbars, so: bcHbars, xn_ct: bcHbars, xn_lhx: bcHbars, xn
 function bcKpi(t) {
   const l = n6(t.kl_lenh), x = n6(t.kl_xuat), con = n6(t.kl_con), over = con < 0;
   const amt = v => '<span class="full">' + esc(num(v)) + '</span><span class="short">' + esc(NFC.format(v)) + '</span>';
-  const pct = esc(pctDone(l, x, con));
-  const tile = (label, v, neg) => '<div' + (neg ? ' class="neg"' : '') + '><dt>' + label + '</dt><dd>' + (neg ? '<span class="flag">vượt</span>' : '') + v + '</dd></div>';
-  return tile('Tổng KL lệnh', amt(l)) + tile('<i class="done"></i>KL đã xuất', amt(x)) + tile('<i class="left"></i>KL còn lại', amt(con), over) + tile('% đã xuất', pct, over);
+  const tan = v => '<small class="sub">≈ ' + esc(fmtTan(v)) + ' tấn</small>'; // beside the exact kg: the same figure the dashboard shows
+  const pct = esc(pctDone(l, x, con)), p = l > 0 ? Math.max(0, Math.min(100, x / l * 100)).toFixed(1) : 0;
+  const tile = (label, v, neg, sub) => '<div' + (neg ? ' class="neg"' : '') + '><dt>' + label + '</dt><dd>' + (neg ? '<span class="flag">vượt</span>' : '') + v + '</dd>' + (sub || '') + '</div>';
+  return tile('Tổng KL lệnh', amt(l), 0, tan(l)) + tile('<i class="done"></i>KL đã xuất', amt(x), 0, tan(x)) + tile('<i class="left"></i>KL còn lại', amt(con), over, tan(con)) +
+    tile('% đã xuất', pct, over, '<span class="sub meter" aria-hidden="true" style="--p:' + p + '%"></span>');
 }
 
 // Horizontal bars, largest first: the top 10 (5 on a phone, by CSS) and how many more are not drawn.

@@ -7,9 +7,8 @@ const SOK = Object.keys(SO);
 const COL = { XCT: '#5b8cff', DC: '#e76624', GCN: '#00a888', OTHER: '#c4c8cf' }; // validated as a set on the dark card (dataviz validator)
 const THU = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
 const INT = new Intl.NumberFormat('vi-VN');
-const NFT = [0, 1, 2].map(d => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d }));
 const PC = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
-const tn = kg => { const t = kg / 1000; return NFT[t >= 100 ? 0 : t >= 10 ? 1 : 2].format(t); }; // fewer decimals as the number grows
+const tn = fmtTan; // the shared tấn formatter (baocao.js)
 const AX = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }); // axis labels: 50, 0,5
 const T = kg => tn(kg) + ' tấn';
 const addD = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };

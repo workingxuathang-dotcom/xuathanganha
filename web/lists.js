@@ -184,7 +184,7 @@ function afterWrite(key) {
 }
 
 async function delRow(key, row) {
-  if (!row || !confirm('Xóa dòng Mã STT ' + row.ma_stt + ' khỏi ' + VIEWS[key].label + ' (sổ ' + SO[state.loai] + ')?\nKhông thể hoàn tác.')) return;
+  if (!row || collabBlocked(key, row) || !confirm('Xóa dòng Mã STT ' + row.ma_stt + ' khỏi ' + VIEWS[key].label + ' (sổ ' + SO[state.loai] + ')?\nKhông thể hoàn tác.')) return;
   const { data, error } = await db.from(VIEWS[key].table).delete().eq('id', row.id).eq('version', row.version).select('id');
   if (error) return alert(viErr(error));
   if (!data.length) alert('Không xóa được dòng ' + row.ma_stt + ': dòng không còn, vừa bị sửa hoặc không có quyền xóa. Danh sách sẽ được tải lại.');
@@ -294,6 +294,8 @@ async function saveRow(key, data, row) {
 
 // Edit one row in a dialog (adding happens inline in the table, see addRow).
 function openForm(key, row) {
+  if (collabBlocked(key, row)) return; // another user has this row open in Sửa
+  collabHold(key, row);
   const v = VIEWS[key], edit = v.cols.filter(x => x.e);
   const form = openDialog(
     '<form class="dlg"><h2 id="dlg-title">Sửa dòng ' + esc(v.label) + ' ' + soTag() + '</h2>' +

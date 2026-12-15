@@ -29,7 +29,9 @@ async function rpc(f, args) { const { data, error } = await db.rpc(f, args); if 
 async function callFn(body) {
   let timer;
   const wait = new Promise(r => { timer = setTimeout(() => r('timeout'), window.ADM_FN_TIMEOUT || 30000); }); // a hung request must not lock the buttons
-  const res = await Promise.race([db.functions.invoke('admin-users', { body }), wait]);
+  const call = db.functions.invoke('admin-users', { body });
+  call.catch(() => {}); // a late failure after the timeout must not be unhandled
+  const res = await Promise.race([call, wait]);
   clearTimeout(timer);
   if (res === 'timeout') throw bad('Máy chủ không trả lời sau 30 giây. Kiểm tra mạng, xem danh sách rồi thử lại.');
   const { data, error } = res;
@@ -57,7 +59,7 @@ function setRole(role) {
 }
 function closeDialog() { // #dlg is outside #app: a dialog (with a typed password) must not outlive the session or sit over the gate
   const d = $('#dlg');
-  adm.busy = false;
+  if (adm.busy) setBusy(false);
   if (d.open) d.close();
   d.replaceChildren();
 }

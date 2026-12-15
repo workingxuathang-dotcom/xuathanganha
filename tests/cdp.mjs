@@ -71,6 +71,22 @@ function mk(q){const b=new Proxy({},{get(_,k){if(k==='then')return(res,rej)=>{__
   return(...a)=>{q.ops.push([k,...a]);return b}}});return b}
 window.db={from:t=>mk({t,ops:[]}),rpc:(f,a,o)=>mk({t:'rpc:'+f,args:a,opts:o,ops:[]}),auth:{signOut(){}}};
 window.handle=q=>({data:[],error:null,count:0});
+// Fake Realtime: db.channel(name, opts) records everything the app sends; rt.* drives what the "server" does.
+//   rt.up() both channels SUBSCRIBED; rt.status(name, s); rt.peers({key: payload}) sets the presence state + fires sync;
+//   rt.bcast(event, payload) delivers a broadcast on kho:live. rt.sent / rt.tracked hold what the app sent; rt.made lists channel names created.
+window.rt={chs:{},sent:[],tracked:[],made:[],
+  status:(n,s)=>rt.chs[n]&&rt.chs[n].cb&&rt.chs[n].cb(s),
+  up:()=>{rt.status('kho:presence','SUBSCRIBED');rt.status('kho:live','SUBSCRIBED');},
+  peers:m=>{const ch=rt.chs['kho:presence'];ch.state=Object.fromEntries(Object.entries(m).map(([k,p])=>[k,[clone(p)]]));ch.h.presence.filter(x=>x.f.event==='sync').forEach(x=>x.cb());},
+  bcast:(event,payload)=>rt.chs['kho:live'].h.broadcast.filter(x=>x.f.event===event).forEach(x=>x.cb({type:'broadcast',event,payload:clone(payload)}))};
+window.db.channel=(name,opts)=>{const h={presence:[],broadcast:[]},ch={name,opts:clone(opts),h,state:{},cb:null,
+  on(t,f,cb){h[t==='presence'?'presence':'broadcast'].push({f,cb});return ch;},
+  subscribe(cb){ch.cb=cb;return ch;},
+  track(p){rt.tracked.push({name,payload:clone(p)});return Promise.resolve('ok');},
+  send(m){rt.sent.push({name,msg:clone(m)});return Promise.resolve('ok');},
+  presenceState(){return clone(ch.state);}};
+  rt.made.push(name);rt.chs[name]=ch;return ch;};
+window.db.removeChannel=ch=>{ch.removed=true;if(rt.chs[ch.name]===ch)delete rt.chs[ch.name];return Promise.resolve('ok');};
 window.__progress=(cond,prog,stall)=>new Promise(res=>{let last=prog(),n=0;const f=()=>{if(cond())return res(true);const v=prog();if(v!==last){last=v;n=0;}else if(++n>stall)return res(false);requestAnimationFrame(f);};requestAnimationFrame(f);});
 window.__idle=()=>new Promise(res=>{const chk=()=>__inflight?setTimeout(chk,5):requestAnimationFrame(()=>requestAnimationFrame(()=>__inflight?setTimeout(chk,5):res(true)));chk();});
 window.paste=(sel,text)=>{const el=typeof sel==='string'?document.querySelector(sel):sel;el.focus();const dt=new DataTransfer();dt.setData('text/plain',text);return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));};
