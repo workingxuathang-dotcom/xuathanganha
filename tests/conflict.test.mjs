@@ -160,8 +160,8 @@ await ev(`cfg.lose=true`); await key('Enter'); await idle();
 ok('lost answer: the lost-connection message, row stays', (await status()) === LOST && (await val(P, 0, 'ma_stt')) === 'T0001', await status());
 await key('Enter'); await idle();
 xw = await xkw();
-ok('retry: a NEW placeholder (each request has its own) but the SAME client_id', xw.length === 2 && isPh(xw[0].payload[0].so_pxk) && isPh(xw[1].payload[0].so_pxk) &&
-  xw[0].payload[0].so_pxk !== xw[1].payload[0].so_pxk && xw[0].payload[0].client_id === xw[1].payload[0].client_id, xw);
+ok('retry: the stored number is read back first, so the retry sends the REAL number (no new placeholder) and the SAME client_id', xw.length === 2 && isPh(xw[0].payload[0].so_pxk) &&
+  xw[1].payload[0].so_pxk === 'AH26/12-150' && xw[0].payload[0].client_id === xw[1].payload[0].client_id, xw);
 ok('retry: exactly one phiếu, one line, one number used (150, not 151)', JSON.stringify(await stored()) === '["T0001/AH26/12-150"]' && (await ev(`cfg.pxk`)) === 151, [await stored(), await ev(`cfg.pxk`)]);
 ok('retry: the answer lists no line (already stored), so the number is read back by client_id: next row has it, status says it', (await val(P, 0, 'so_pxk')) === 'AH26/12-150' && (await status()) === 'Đã lưu 1 dòng vào phiếu AH26/12-150', [await val(P, 0, 'so_pxk'), await status()]);
 // an EDITED retry is a new line
@@ -172,7 +172,7 @@ await typeIn(P, 'ghi_chu', 'sửa'); await key('Enter'); await idle();
 xw = await xkw();
 ok('edited retry: a NEW client_id, so the edited line is stored too (a visible duplicate, as before)', xw.length === 2 && xw[0].payload[0].client_id !== xw[1].payload[0].client_id && (await stored()).length === 2 &&
   (await ev(`store.xuat_kho.every(r=>!String(r.so_pxk).startsWith('#'))`)), [xw.map(w => w.payload[0].client_id), await stored()]);
-ok('...and the next row carries the number the edited line got', (await val(P, 0, 'so_pxk')) === 'AH26/12-151', await val(P, 0, 'so_pxk'));
+ok('...and it joins the SAME phiếu as the stored line (no split into 150 / 151)', JSON.stringify(await stored()) === '["T0001/AH26/12-150","T0001/AH26/12-150"]' && (await val(P, 0, 'so_pxk')) === 'AH26/12-150' && (await ev(`cfg.pxk`)) === 151, [await stored(), await val(P, 0, 'so_pxk')]);
 // the signature itself
 const sig = await ev(`(()=>{const a=clientId({},{x:1,so_pxk:'#aaa'}),m={};const c1=clientId(m,{x:1,so_pxk:'#aaa'}),c2=clientId(m,{x:1,so_pxk:'#bbb'}),c3=clientId(m,{x:1,so_pxk:'PXK-1'}),c4=clientId(m,{x:1,so_pxk:'PXK-2'}),c5=clientId(m,{x:2,so_pxk:'PXK-2'});
   return {ph:c1===c2,typed:c3!==c2&&c3!==c4&&c4!==c5,same:clientId(m,{x:2,so_pxk:'PXK-2'})===c5}})()`);
@@ -193,7 +193,7 @@ await ev(`(f=>{f.elements.list.value='T0001, T0002'})(document.querySelector('#d
 await ev(`cfg.lose=true;document.querySelector('#dlg form').requestSubmit()`); await idle();
 await ev(`document.querySelector('#dlg form').requestSubmit()`); await idle();
 xw = await xkw();
-ok('bulk, answer lost, Thêm again: new placeholder, same client_ids, still ONE phiếu with 2 lines (no number burnt)', xw.length === 2 && xw[0].payload[0].so_pxk !== xw[1].payload[0].so_pxk &&
+ok('bulk, answer lost, Thêm again: real number on the retry, same client_ids, still ONE phiếu with 2 lines (no number burnt)', xw.length === 2 && xw[1].payload[0].so_pxk === 'AH26/12-150' &&
   JSON.stringify(xw[0].payload.map(p => p.client_id)) === JSON.stringify(xw[1].payload.map(p => p.client_id)) && JSON.stringify(await stored()) === '["T0001/AH26/12-150","T0002/AH26/12-150"]' && (await ev(`cfg.pxk`)) === 151 &&
   (await toastText()) === 'Đã thêm 2 dòng xuất kho vào phiếu AH26/12-150.', [await stored(), await toastText()]);
 // bulk with a typed number that already has lines
@@ -211,7 +211,7 @@ await ev(`store.xuat_kho=[1,2,3].map(i=>({client_id:'old'+i,loai:'GCN',ma_stt:'T
 await typeIn(P, 'so_pxk', 'PXK-90'); await typeIn(P, 'ma_stt', 'T0001');
 await ev(`cfg.yes=false;confirmCalls=0;lastConfirm=null;pxkChecks=0`); await key('Enter'); await idle();
 ok('typed Số PXK with 3 lines: exactly one confirm with the exact question', (await confirms()) === 1 && (await ev(`lastConfirm`)) === 'Số PXK PXK-90 đã có 3 dòng trong sổ. Thêm các dòng này vào phiếu PXK-90?', await ev(`lastConfirm`));
-ok('...one query, for this sổ and this number', (await ev(`pxkChecks`)) === 1 && JSON.stringify(await ev(`lastPxkOps`)) === '[["select","so_pxk,client_id"],["eq","loai","GCN"],["in","so_pxk",["PXK-90"]]]', await ev(`lastPxkOps`));
+ok('...one query, this number in every sổ (one series)', (await ev(`pxkChecks`)) === 1 && JSON.stringify(await ev(`lastPxkOps`)) === '[["select","so_pxk,client_id,loai"],["in","so_pxk",["PXK-90"]]]', await ev(`lastPxkOps`));
 ok('...No: nothing saved, the row and its values are kept', (await xkw()).length === 0 && (await nRows(P)) === 1 && (await val(P, 0, 'ma_stt')) === 'T0001' && (await val(P, 0, 'so_pxk')) === 'PXK-90', await xkw());
 await ev(`cfg.yes=true;confirmCalls=0`); await key('Enter'); await idle();
 ok('...Yes: saved with the typed number, exactly one confirm', (await confirms()) === 1 && (await xkw()).length === 1 && (await xkw())[0].payload[0].so_pxk === 'PXK-90', [await confirms(), await xkw()]);
@@ -230,6 +230,92 @@ await typeIn(P, 'so_pxk', 'PXK-88'); await typeIn(P, 'ma_stt', 'T0001');
 await ev(`confirmCalls=0;cfg.lose=true`); await key('Enter'); await idle();
 await key('Enter'); await idle();
 ok('typed number, answer lost, retry: its own stored line does not trigger the confirm; one line stored', (await confirms()) === 0 && (await ev(`store.xuat_kho.length`)) === 1 && (await xkw()).length === 2, [await confirms(), await stored()]);
+
+// 7a: the number exists in ANOTHER sổ -> still asks, naming it
+await freshXk();
+await ev(`store.xuat_kho=[{client_id:'dc1',loai:'DC',ma_stt:'T0001',so_pxk:'PXK-DC'}]`);
+await typeIn(P, 'so_pxk', 'PXK-DC'); await typeIn(P, 'ma_stt', 'T0001');
+await ev(`cfg.yes=false;confirmCalls=0;lastConfirm=null`); await key('Enter'); await idle();
+ok('typed Số PXK that exists in another sổ: asked, the question names that sổ, No saves nothing', (await confirms()) === 1 &&
+  (await ev(`lastConfirm`)) === 'Số PXK PXK-DC đã có 1 dòng trong sổ (Điều chuyển). Thêm các dòng này vào phiếu PXK-DC?' && (await xkw()).length === 0, await ev(`lastConfirm`));
+// 7b: '#' is placeholder syntax
+await ev(`cfg.yes=true`);
+await typeIn(P, 'so_pxk', '#abc'); await key('Enter'); await idle();
+ok('typed Số PXK starting with #: refused with a clear message, nothing sent', (await status()) === 'Số PXK không được bắt đầu bằng #.' && (await xkw()).length === 0 &&
+  (await ev(`document.querySelector('${P} .addrow [name=so_pxk]').getAttribute('aria-invalid')`)) === 'true', await status());
+await ev(`cancelAll('xk')`); await idle();
+await click(P + ' [data-act=bulk]'); await idle();
+await ev(`(f=>{f.elements.list.value='T0001';f.elements.so_pxk.value='#x';f.requestSubmit()})(document.querySelector('#dlg form'))`); await idle();
+ok('bulk with # in Số PXK: refused in the dialog', (await ev(`document.querySelector('#dlg .error').textContent`)) === 'Số PXK không được bắt đầu bằng #.' && (await xkw()).length === 0 && await ev(`document.getElementById('dlg').open`));
+await ev(`document.getElementById('dlg').close()`);
+await ev(`state.lists.xk.rows=[{id:5,version:1,loai:'GCN',ma_stt:'T0001',so_pxk:'PXK-1'}];openForm('xk',state.lists.xk.rows[0])`); await idle();
+await ev(`(f=>{f.elements.so_pxk.value='#zz';f.requestSubmit()})(document.querySelector('#dlg form'))`); await idle();
+ok('Sửa with # in Số PXK: refused in the form, no write, button still usable', (await ev(`document.querySelector('#dlg .error').textContent`)) === 'Số PXK không được bắt đầu bằng #.' && (await xkw()).length === 0 && !(await ev(`document.querySelector('#dlg [type=submit]').disabled`)));
+await ev(`document.getElementById('dlg').close()`);
+
+// ===== 7. retry batch joins the stored phiếu; other open rows; read-back =====
+await freshXk();
+await ev(`paste('${P} tr.addrow [name=ma_stt]', 'T0001\\nT0002')`); await idle();
+await ev(`cfg.lose=true`); await click(P + ' [data-act=saveall]'); await idle();
+await setIn(P, 0, 'ghi_chu', 'sửa dòng đầu');
+await click(P + ' [data-act=saveall]'); await idle();
+ok('lost answer, the FIRST line edited, Lưu tất cả: the edited line joins the stored number (not 151); the other line is not stored twice',
+  JSON.stringify(await stored()) === '["T0001/AH26/12-150","T0002/AH26/12-150","T0001/AH26/12-150"]' && (await ev(`cfg.pxk`)) === 151 && (await status()) === 'Đã lưu 2 dòng vào phiếu AH26/12-150', [await stored(), await status()]);
+// other open rows get the real number
+await freshXk();
+await ev(`paste('${P} tr.addrow [name=ma_stt]', 'T0001\\nT0002\\nT0001')`); await idle();
+await ev(`document.querySelector('${P} tr.addrow [name=ma_stt]').focus()`); await key('Enter'); await idle();
+ok('Enter on row 1 of 3: the 2 rows still open get the real number in their empty Số PXK cell',
+  (await nRows(P)) === 2 && (await val(P, 0, 'so_pxk')) === 'AH26/12-150' && (await val(P, 1, 'so_pxk')) === 'AH26/12-150', [await val(P, 0, 'so_pxk'), await val(P, 1, 'so_pxk')]);
+await setIn(P, 1, 'so_pxk', '');
+await click(P + ' [data-act=saveall]'); await idle();
+xw = await xkw();
+ok('...the first carries the number, the one whose cell was cleared starts another phiếu', xw[1].payload[0].so_pxk === 'AH26/12-150' && isPh(xw[1].payload[1].so_pxk) && JSON.stringify(await stored()) === '["T0001/AH26/12-150","T0002/AH26/12-150","T0001/AH26/12-151"]', await stored());
+// a failing read-back is a visible warning, ids chunked by 100
+await freshXk();
+await typeIn(P, 'ma_stt', 'T0001');
+await ev(`cfg.lose=true`); await key('Enter'); await idle();
+await ev(`window.__h=window.handle;window.handle=q=>q.t==='xuat_kho'&&q.ops.some(o=>o[0]==='in'&&o[1]==='client_id')?{data:null,error:{message:'Failed to fetch'}}:__h(q)`);
+await key('Enter'); await idle();
+ok('retry where the read-back of the number fails: the retry itself is refused with the error, nothing new written', (await xkw()).length === 1 && /Không kết nối/.test(await status()), [await status(), (await xkw()).length]);
+await ev(`window.handle=__h`);
+// the answer lacks a placeholder line and the read-back fails: a warning, not a failed save
+await ev(`window.__h=window.handle;window.handle=q=>q.t==='xuat_kho'&&q.ops.some(o=>o[0]==='in'&&o[1]==='client_id')?{data:null,error:{message:'Failed to fetch'}}:__h(q);(async()=>{const r=[{client_id:'z',loai:'GCN',so_pxk:'#q'}];window.__r2=await realPxk(r,[],r)})()`); await idle();
+ok('number read-back fails after a good save: a warning that says the lines are saved, the number left empty', /^Cảnh báo: đã lưu, nhưng chưa đọc lại được số PXK/.test(await ev(`__r2.warn`)) && (await ev(`__r2.so`)) === '', await ev(`__r2`));
+await ev(`window.handle=__h`);
+await freshXk();
+await setIn(P, 0, 'ma_stt', 'T0001');
+await ev(`window.__w=window.onWrite;window.onWrite=q=>{if(q.ops.some(o=>o[0]==='upsert')){const r=__w(q);return{data:[],error:null}}return __w(q)};window.__h=window.handle;window.handle=q=>q.t==='xuat_kho'&&q.ops.some(o=>o[0]==='in'&&o[1]==='client_id')?{data:null,error:{message:'Failed to fetch'}}:__h(q)`);
+await click(P + ' [data-act=saveall]'); await idle();
+ok('save ok but its answer lacks the line and the read-back fails: status shows the warning (error colour), the row is saved once, not shown as failed', /^Cảnh báo: đã lưu/.test(await status()) && await ev(`document.querySelector('${P} .status').classList.contains('error')`) && (await ev(`store.xuat_kho.length`)) === 1 && (await nRows(P)) === 0, await status());
+await ev(`window.handle=__h;window.onWrite=__w`);
+// 150 lines retried: read-back in chunks of 100
+await freshXk();
+await ev(`window.cidQs=[];window.__h=window.handle;window.handle=q=>{const i=q.ops.find(o=>o[0]==='in'&&o[1]==='client_id');if(q.t==='xuat_kho'&&i)cidQs.push(i[2].length);return __h(q)}`);
+await ev(`(async()=>{const rows=Array.from({length:150},(_,i)=>({client_id:'c'+i}));store.xuat_kho=rows.map(r=>({...r,so_pxk:'AH26/12-150'}));await realPxk(rows.map(r=>({...r,so_pxk:'#z',loai:'GCN'})),[],rows.map(r=>({...r,so_pxk:'#z',loai:'GCN'})))})()`);
+ok('read-back of 150 client_ids: 2 queries (100 + 50)', JSON.stringify(await ev(`cidQs`)) === '[100,50]', await ev(`cidQs`));
+await ev(`window.handle=__h`);
+// differing numbers in one save: warned
+await ev(`(async()=>{window.__r=await realPxk([{client_id:'a',loai:'GCN',so_pxk:'#q'},{client_id:'b',loai:'GCN',so_pxk:'#q'}],[{client_id:'a',so_pxk:'AH26/12-7'},{client_id:'b',so_pxk:'AH26/12-8'}],[{client_id:'a',loai:'GCN',so_pxk:'#q'},{client_id:'b',loai:'GCN',so_pxk:'#q'}])})()`);
+ok('numbers that differ inside one save: "Cảnh báo: các dòng được cấp nhiều số PXK khác nhau: A, B"', (await ev(`__r.warn`)) === 'Cảnh báo: các dòng được cấp nhiều số PXK khác nhau: AH26/12-7, AH26/12-8', await ev(`__r`));
+
+// ===== 5. Mã STT collision: only a seeded code is renumbered =====
+await ev(`showTab('lsx');cancelAll('lsx');writes.length=0;mx=41;window.heldElsewhere=()=>new Set()`); await idle();
+for (let i = 0; i < 2; i++) { await click(L + ' [data-act=add]'); await idle(); }
+await waitFor(`[...document.querySelectorAll('${L} tr.addrow [name=ma_stt]')].every(i=>i.value)`);
+for (let i = 0; i < 2; i++) await setIn(L, i, 'ten_mat_hang', 'Bản mã');
+await setIn(L, 1, 'ma_stt', 'T0043'); // typed: the same text as the seeded one, but typed
+ok('typing in Mã STT clears the "seeded" mark', await ev(`document.querySelectorAll('${L} tr.addrow')[1].dataset.seeded===undefined && document.querySelectorAll('${L} tr.addrow')[0].dataset.seeded==='T0042'`));
+await ev(`mx=60;cfg.err={code:'23505',message:'duplicate key',details:'Key (loai, ma_stt)=(GCN, T0043) already exists.'}`);
+await click(L + ' [data-act=saveall]'); await idle(); await idle();
+ok('conflict on a code the user typed (named in the error detail): nothing renumbered, the plain duplicate message',
+  JSON.stringify(await ev(`[...document.querySelectorAll('${L} tr.addrow [name=ma_stt]')].map(i=>i.value)`)) === '["T0042","T0043"]' && (await status(L)).startsWith('Mã STT này đã có trong sổ'), [await status(L)]);
+await ev(`cfg.err={code:'23505',message:'duplicate key',details:'Key (loai, ma_stt)=(GCN, T0042) already exists.'}`);
+await click(L + ' [data-act=saveall]'); await idle();
+await waitFor(`document.querySelector('${L} tr.addrow [name=ma_stt]').value==='T0061'`);
+ok('conflict on a seeded code (named in the detail): the seeded row is renumbered, the typed one kept, friendly message',
+  JSON.stringify(await ev(`[...document.querySelectorAll('${L} tr.addrow [name=ma_stt]')].map(i=>i.value)`)) === '["T0061","T0043"]' && (await status(L)) === COLLIDE, [await status(L)]);
+await ev(`cfg.err=null;cancelAll('lsx')`); await idle();
 
 // ===== 8. heldElsewhere =====
 ok('heldElsewhere is a stub returning an empty Set', await ev(`(()=>{const f=Function('return heldElsewhere')();return typeof f==='function'&&f('xk','so_pxk') instanceof Set&&f('xk','so_pxk').size===0&&f('lsx','ma_stt').size===0})()`));

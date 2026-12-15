@@ -328,6 +328,7 @@ function openForm(key, row) {
     err.textContent = '';
     const data = readForm(form, edit), bad = $('[data-bad]', form);
     if (bad) { err.textContent = cap(badMsg(key, bad)) + '.'; return bad.focus(); }
+    if (key === 'xk' && isPh(data.so_pxk)) { err.textContent = 'Số PXK không được bắt đầu bằng #.'; return form.elements.so_pxk.focus(); }
     const btn = $('[type=submit]', form);
     btn.disabled = true;
     try {

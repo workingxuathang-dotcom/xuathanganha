@@ -177,6 +177,13 @@ function setupNav() {
   mini.innerHTML = svg('mini');
   setMini(localStorage.getItem('side') === 'mini');
   mini.addEventListener('click', () => setMini(!body.classList.contains('side-mini')));
+  // A round avatar with the initial of the signed-in e-mail (decoration: the e-mail itself stays in the page)
+  const em = $('#user-email'), av = document.createElement('span');
+  av.className = 'avatar'; av.setAttribute('aria-hidden', 'true');
+  em.before(av);
+  const initial = () => { av.textContent = (em.textContent.trim()[0] || '').toUpperCase(); em.parentElement.title = em.textContent; };
+  new MutationObserver(initial).observe(em, { childList: true, characterData: true, subtree: true });
+  initial();
   // The drawer (phone)
   $('#side-open').addEventListener('click', () => drawer(true));
   $('.side-backdrop').addEventListener('click', () => drawer(false));

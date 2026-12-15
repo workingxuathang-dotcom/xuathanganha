@@ -346,7 +346,7 @@ await click(`${U} [data-act=add]`);
 await setv(`${D} [name=email]`, 'zed@x.vn'); await setv(`${D} [name=password]`, 'Tam-thoi-12345');
 await click(`${D} [type=submit]`); await idle(); await sleep(60); await idle();
 ok('Thêm refused (exists): the function\'s message shown, dialog open', (await dlgOpen()) && (await text(`${D} .error`)) === 'Người dùng đã tồn tại');
-await click(`${D} [data-close]`); await ev(`cfg.fnErr=null`);
+await click(`${D} [data-close]`); await idle(); await ev(`cfg.fnErr=null`);
 
 // reload failure and stale responses
 await ev(`cfg.dsErr={message:'TypeError: Failed to fetch'}`);
@@ -372,7 +372,7 @@ ok('matrix (admin): actions only on user rows; none on root / admin rows (with a
   (await text(`${U} tr[data-email="bao@x.vn"] td.act`)).trim().length > 5 && (await text(`${U} tr[data-email="ad@x.vn"] td.act`)).trim().length > 5);
 await click(`${U} tr[data-email="zed@x.vn"] [data-act=edit]`);
 ok('matrix (admin): Sửa a user can only keep the role "user" (select disabled)', (await ev(`document.querySelector('${D} [name=role]').disabled`)) && (await ev(`[...document.querySelectorAll('${D} [name=role] option')].map(o=>o.value).join()`)) === 'user');
-await click(`${D} [data-close]`);
+await click(`${D} [data-close]`); await idle();
 await click(`${U} [data-act=add]`);
 ok('matrix (admin): Thêm can only add role "user"', (await ev(`document.querySelector('${D} [name=role]').disabled`)) && (await ev(`document.querySelector('${D} [name=role]').value`)) === 'user');
 await setv(`${D} [name=email]`, 'staff@x.vn'); await setv(`${D} [name=password]`, 'Tam-thoi-12345'); await ev(`fnCalls.length=0`);
@@ -503,7 +503,7 @@ ok('Dọn: dialog closed, result message with the counts and the cutoff date, lo
 await ev(`cfg.delay=0;cfg.donErr={code:'42501',message:'Không đủ quyền'}`);
 await click(`${L} [data-act=prune]`); await click(`${D} [type=submit]`); await idle(); await sleep(60); await idle();
 ok('Dọn refused by the server: its message shown in the dialog', (await dlgOpen()) && (await text(`${D} .error`)) === 'Không đủ quyền');
-await click(`${D} [data-close]`); await ev(`cfg.donErr=null`);
+await click(`${D} [data-close]`); await idle(); await ev(`cfg.donErr=null`);
 await logout();
 await ev(`reset()`); await login('admin', 'ad@x.vn');
 await tab('nhatky');
@@ -511,6 +511,58 @@ ok('admin: the log works but "Dọn nhật ký cũ…" is not offered', (await e
 await logout();
 // the screens are cleared on sign-out (the next person must not see them)
 ok('after sign-out the admin panels hold no data', (await ev(`document.getElementById('panel-nguoidung').textContent.trim()+document.getElementById('panel-nhatky').textContent.trim()`)) === '');
+
+// ===== fixes: logout clears dialogs and state, callFn timeout, single announcement, gate focus =====
+await ev(`reset()`); await login('root');
+await tab('nguoidung');
+await ev(`document.querySelector('${U} tr[data-email="zed@x.vn"] [data-act=pw]').focus()`);
+await click(`${U} tr[data-email="zed@x.vn"] [data-act=pw]`);
+await setv(`${D} [name=password]`, 'Geheim-12345-x');
+ok('dialog with a typed password is open before logout', await dlgOpen());
+await logout(); await sleep(60);
+ok('logout closes the dialog and wipes it (no password left in the page)', !(await dlgOpen()) && !(await ev(`document.getElementById('dlg').innerHTML.includes('input')||[...document.querySelectorAll('input')].some(i=>i.value.includes('Geheim'))`)));
+// logout while a call runs: busy and per-user state reset
+await login('root'); await tab('nguoidung');
+await ev(`cfg.fnDelay=500`);
+await click(`${U} tr[data-email="zed@x.vn"] [data-act=pw]`);
+await setv(`${D} [name=password]`, 'Geheim-12345-x'); await setv(`${D} [name=password2]`, 'Geheim-12345-x');
+await ev(`document.querySelector('${D} form').requestSubmit()`); await sleep(80);
+await logout(); await sleep(700); await idle();
+ok('logout during a call: dialog closed and stays closed, buttons not stuck busy', !(await dlgOpen()) && !(await ev(`document.querySelector('.adm-busy,#panel-nguoidung button[disabled]')`)));
+await ev(`cfg.fnDelay=0`);
+await login('root'); await tab('nhatky');
+await click(`${L} [data-act=next]`); await idle();
+await logout(); await login('root'); await tab('nhatky');
+ok('log page is back to 1 for the next login', (await ev(`document.querySelector('${L} .pagego').value`)) === '1');
+await ev(`state.tab='lsx';showTab('lsx')`);
+// the gate closes an open dialog
+await tab('nguoidung');
+await click(`${U} [data-act=add]`);
+ok('Thêm dialog open', await dlgOpen());
+await ev(`cfg.roleErr=true`); await logout(); await login('root');
+ok('a gate shown closes any dialog', (await gateShown()) && !(await dlgOpen()));
+ok('gate while loading/err has a focus target (container tabindex -1 or a button), not body', await ev(`document.getElementById('adm-gate').contains(document.activeElement)||document.activeElement===document.getElementById('adm-gate')`));
+ok('gate container is focusable (tabindex -1)', (await ev(`document.getElementById('adm-gate').getAttribute('tabindex')`)) === '-1');
+await ev(`cfg.roleErr=false`); await logout();
+// loading state: hold the role answer
+await ev(`cfg.gate=q=>q.t==='rpc:vai_tro_cua_toi'?new Promise(r=>{window.relRole=r}):undefined`);
+await ev(`cfg.role='root';state.user=null;showApp({user:{id:'idw',email:'bao@x.vn'}})`); await sleep(100);
+ok('loading gate (no buttons): focus is on the gate container', (await ev(`document.activeElement.id`)) === 'adm-gate');
+await ev(`relRole()`); await idle(); await sleep(60); await ev(`cfg.gate=null`);
+// callFn timeout
+await ev(`window.ADM_FN_TIMEOUT=300;cfg.fnDelay=2000`);
+await tab('nguoidung');
+await click(`${U} tr[data-email="zed@x.vn"] [data-act=pw]`);
+await setv(`${D} [name=password]`, 'Mat-khau-moi-1'); await setv(`${D} [name=password2]`, 'Mat-khau-moi-1');
+await ev(`document.querySelector('${D} form').requestSubmit()`); await sleep(700);
+ok('hung edge function: after the timeout a Vietnamese message, dialog open, buttons usable again', (await dlgOpen()) && (await text(`${D} .error`)).includes('không trả lời') && (await ev(`!document.querySelector('${D} [type=submit]').disabled`)));
+await ev(`window.ADM_FN_TIMEOUT=0;cfg.fnDelay=0`);
+await click(`${D} [data-close]`); await idle(); await sleep(2100); await idle();
+// one announcement: the persistent line is not a second live region
+await ev(`cfg.doiErr=null`);
+await click(`${U} tr[data-email="ann@x.vn"] [data-act=lock]`); await idle(); await sleep(60);
+ok('success: toast is the live region; .adm-ok text is not role=status (no double announcement)', (await text(`${U} .adm-ok`)).length > 3 && (await ev(`document.getElementById('toast').getAttribute('aria-live')`)) === 'polite' && (await ev(`document.querySelector('${U} .adm-ok').getAttribute('role')`)) == null);
+await logout();
 
 // ===== E. colours (contrast) =====
 await ev(`reset()`); await login('root');
@@ -540,7 +592,7 @@ await vp(360, 640, true); await idle();
 await ev(`showTab('nhatky')`); await idle(); await sleep(60);
 ok('360x640: filters are folded behind "Bộ lọc" (collapsed, aria-expanded=false)', !(await visible(`${L} [name=email]`)) && (await ev(`document.querySelector('${L} [data-act=ftoggle]').getAttribute('aria-expanded')`)) === 'false');
 await click(`${L} [data-act=ftoggle]`);
-ok('360x640: Bộ lọc opens the panel (aria-expanded=true), still no outer scrollbar', (await visible(`${L} [name=email]`)) && (await ev(`document.querySelector('${L} [data-act=ftoggle]').getAttribute('aria-expanded')`)) === 'true' && (await noScroll()));
+ok('360x640: Bộ lọc opens the panel (aria-expanded=true), still no outer scrollbar', (await visible(`${L} [name=email]`)) && (await ev(`document.querySelector('${L} [data-act=ftoggle]').getAttribute('aria-expanded')`)) === 'true' && (await noScroll()), await ev(`[document.querySelector("${L} form").className,document.querySelector("${L} [data-act=ftoggle]").getAttribute("aria-expanded"),state.tab]`));
 await shot('96-filters-360.png');
 await setv(`${L} [name=loai]`, 'du_lieu'); await idle();
 ok('360x640: an active filter is counted on the toggle', (await text(`${L} [data-act=ftoggle]`)) === 'Bộ lọc (1)');
@@ -554,7 +606,7 @@ await ev(`showTab('nguoidung')`); await idle(); await sleep(60);
 await click(`${U} [data-act=add]`);
 ok('360x640: Thêm dialog fits the window (scrolls inside, no outer scrollbar)', (await noScroll()) && (await ev(`document.getElementById('dlg').getBoundingClientRect().right<=innerWidth+1`)));
 await shot('95-dialog-360.png');
-await click(`${D} [data-close]`);
+await click(`${D} [data-close]`); await idle();
 await vp(1366, 768); await idle();
 
 // ===== no console errors anywhere =====

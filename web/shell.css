@@ -1,0 +1,210 @@
+/* shell.css: the look of the frame: page background, left sidebar, top bar, and the ONE pill family every control shares
+   (buttons, the sổ selector, the Báo cáo report picker). Loaded after style.css, before dash/admin/collab.css.
+   Two references blended: a floating dark rounded icon column with a white rounded active tile, and soft glass capsules on a
+   lavender-rose gradient. Tables, form fields and the white data cards keep their light high-contrast look (style.css).
+   The sổ accent (--so, set on <body> by style.css) tints the page, the sidebar, the selected crumb dot and the filled buttons. */
+
+body {
+  --shade: color-mix(in srgb, var(--so) 80%, #000); /* the dark of the current sổ: sidebar, pill tracks, avatar */
+  --glass: rgba(255, 255, 255, .66);
+  --glass-line: rgba(255, 255, 255, .92);
+  --btn-line: #69747f;  /* 3.9:1 on the page gradient, 4.6:1 on white */
+  --shadow-soft: 0 1px 2px rgba(24, 34, 44, .12), 0 6px 16px -8px rgba(24, 34, 44, .18);
+}
+@media screen {
+  body { /* lavender, tinted by the sổ, into rose; fixed so the data cards do not slide over it */
+    background: linear-gradient(135deg, color-mix(in srgb, var(--so) 14%, #e8e4f7) 0%, #efe5f3 55%, #f7dfe8 100%) fixed;
+    min-height: 100vh;
+  }
+}
+.main { min-width: 0; }
+
+/* ---------- controls: one family ---------- */
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.btn {
+  font: inherit; font-size: .9375rem; font-weight: 500; min-height: 40px; padding: .4rem 1.1rem; white-space: nowrap;
+  border: 1px solid var(--btn-line); border-radius: 999px; background: #fff; color: var(--ink); cursor: pointer;
+  box-shadow: var(--shadow-soft); /* no transition on .btn: a button that fades while it is being disabled delays the focus move the dialogs rely on */
+}
+.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--so) 10%, #fff); }
+.btn:active:not(:disabled) { transform: scale(.98); }
+.btn.primary { background: var(--so); border-color: var(--so); color: #fff; font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--so) 88%, #000); filter: none; }
+.btn.danger { color: var(--danger); border-color: var(--danger); }
+.btn.danger:hover:not(:disabled) { background: #fdeceb; }
+.btn.sm { min-height: 30px; padding: .15rem .85rem; font-size: .8125rem; }
+.btn.chip { background: var(--so-tint); border-color: var(--so); font-size: .875rem; }
+.btn.chip:hover:not(:disabled) { background: var(--so-tint); filter: brightness(.95); }
+.btn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; border-style: dashed; }
+@media (pointer: coarse) { .btn, .btn.sm { min-height: 44px; } }
+.step .btn { min-width: 40px; padding: .2rem .6rem; }
+.pagego { border-radius: 999px; }
+.chk input { accent-color: var(--so); }
+
+/* the sổ selector and the report picker: a dark capsule of text pills, the chosen one a white pill */
+.so, .seg {
+  display: flex; align-items: center; gap: 2px; margin: 0; padding: 4px; min-inline-size: 0;
+  border: 1px solid rgba(255, 255, 255, .24); border-radius: 999px;
+  background-color: var(--shade); background-image: linear-gradient(160deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 60%);
+  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--so) 70%, #000), inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+.so label, .seg label { position: relative; flex: none; }
+.so input, .seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.so span, .seg span {
+  display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0; padding: 0 1rem;
+  border: 0; border-radius: 999px; background: none; color: #fff; font-size: .9375rem; font-weight: 600; white-space: nowrap;
+  transition: background-color .15s, color .15s;
+}
+.so input:hover:not(:checked) + span, .seg input:hover:not(:checked) + span { background: rgba(255, 255, 255, .18); }
+.so input:checked + span, .seg input:checked + span { background: #fff; color: var(--so); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.so input:focus-visible + span, .seg input:focus-visible + span { outline: 2px solid #fff; outline-offset: 1px; }
+.so legend { float: left; padding: 0 .5rem 0 .85rem; line-height: 34px; font-size: .875rem; color: rgba(255, 255, 255, .95); }
+.seg { width: fit-content; max-width: 100%; margin-bottom: .6rem; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.seg legend { position: absolute; }
+
+/* ---------- app frame ---------- */
+#app:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+
+/* the sidebar: a floating dark rounded column (22.png), a glass sheen and a thin light edge (42.png) */
+.side {
+  position: sticky; top: 12px; height: calc(100vh - 24px); width: 13.5rem; margin: 12px 0 12px 12px;
+  display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .35) transparent;
+  border: 1px solid rgba(255, 255, 255, .22); border-radius: 28px; color: #fff;
+  background-color: var(--shade); /* the one solid colour the contrast is measured on; it changes with the sổ */
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 45%), linear-gradient(0deg, rgba(0, 0, 0, .2), rgba(0, 0, 0, 0) 30%);
+  box-shadow: 0 20px 40px -20px color-mix(in srgb, var(--so) 75%, #000), inset 0 1px 0 rgba(255, 255, 255, .25);
+}
+.side :focus-visible, .side-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 4rem; padding: .6rem .6rem .4rem .9rem; flex: none; }
+.brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.0625rem; white-space: nowrap; }
+.brand::before { /* an I-beam mark in a soft tile */
+  content: ''; flex: none; width: 32px; height: 32px; border-radius: 11px; border: 1px solid rgba(255, 255, 255, .3);
+  background:
+    linear-gradient(#fff, #fff) center 9px / 14px 2.5px no-repeat,
+    linear-gradient(#fff, #fff) center calc(100% - 9px) / 14px 2.5px no-repeat,
+    linear-gradient(#fff, #fff) center / 2.5px 14px no-repeat,
+    rgba(255, 255, 255, .16);
+}
+.side-btn {
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0;
+  border: 1px solid rgba(255, 255, 255, .45); border-radius: 50%; background: rgba(255, 255, 255, .12); color: #fff; cursor: pointer;
+}
+.side-btn:hover { background: rgba(255, 255, 255, .24); }
+.side svg, .side-btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.side-nav { flex: 1 1 auto; display: flex; flex-direction: column; padding: .25rem .5rem .9rem; }
+.side-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* icons sit in soft rounded tiles */
+.side :is(.nav-item, .mod-name) > svg { box-sizing: border-box; width: 32px; height: 32px; padding: 6px; border-radius: 11px; background: rgba(255, 255, 255, .13); }
+.mod-name { display: flex; align-items: center; gap: .6rem; margin: .1rem 0; padding: .25rem .3rem; font-size: 1rem; font-weight: 700; }
+.mod-name > svg { background: rgba(255, 255, 255, .22); }
+.grp { margin: .55rem 0 .2rem; padding: 0 .8rem; font-size: .75rem; font-weight: 600; letter-spacing: .02em; color: rgba(255, 255, 255, .8); }
+.sep { margin: .5rem .8rem; border: 0; border-top: 1px solid rgba(255, 255, 255, .2); }
+.nav-item {
+  position: relative; display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 44px; padding: .2rem .5rem .2rem .55rem;
+  border: 0; border-radius: 16px; background: none; color: #fff; font: inherit; font-size: .9375rem; text-align: left; cursor: pointer;
+  transition: background-color .15s;
+}
+.nav-item:hover { background: rgba(255, 255, 255, .13); }
+.nav-item::before { /* the current-screen bar: grows in (transform and opacity only) */
+  content: ''; position: absolute; left: 3px; top: 50%; width: 4px; height: 20px; margin-top: -10px; border-radius: 4px;
+  background: var(--so); opacity: 0; transform: scaleY(.3); transition: transform .2s, opacity .2s;
+}
+/* the current screen: a white rounded tile, bold, with the bar (more than colour) */
+.nav-item[aria-current=page] { background: #fff; color: var(--so); font-weight: 700; }
+.nav-item[aria-current=page]::before { opacity: 1; transform: none; }
+.nav-item[aria-current=page] > svg { background: var(--so-tint); }
+/* the admin module: its own inset glass card, an amber heading tile */
+.mod[data-roles] { margin-top: .7rem; padding: .3rem .25rem .35rem; border: 1px solid rgba(255, 255, 255, .2); border-radius: 22px; background: rgba(255, 255, 255, .08); }
+.mod[data-roles] .mod-name > svg { background: #f6d28b; color: #3a2704; }
+.mod[data-roles] .sep { display: none; } /* the card is the separation */
+/* Thép cắt: announced, not usable: dashed, dimmed, pinned to the bottom */
+.mod.soon { margin-top: auto; padding-top: .5rem; }
+.mod.soon .mod-name {
+  display: flex; width: 100%; margin: 0; padding: .3rem .5rem .3rem .3rem; border: 1.5px dashed rgba(255, 255, 255, .5); border-radius: 18px; background: none;
+  color: rgba(255, 255, 255, .82); font: inherit; font-weight: 600; text-align: left; cursor: not-allowed;
+}
+.mod.soon .mod-name > svg { background: rgba(255, 255, 255, .08); }
+.badge { margin-left: auto; padding: 0 .5rem; border: 1px solid currentColor; border-radius: 999px; font-size: .75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+#side-mini svg { transition: transform .15s; }
+
+/* the menu button in the top bar (phone) */
+.topbar .side-btn { width: 44px; height: 44px; border-color: var(--btn-line); background: var(--glass); color: var(--ink); box-shadow: var(--shadow-soft); }
+.topbar .side-btn:hover { background: #fff; }
+.topbar .side-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.topbar .side-btn:focus-visible { outline-color: var(--ink); }
+
+/* collapsed: a narrow capsule of icon tiles, names in their tooltips; group headings become hairlines */
+@media (min-width: 900px) {
+  .side-btn.menu { display: none; }
+  body.side-mini .side { width: 3.75rem; }
+  body.side-mini .side :is(.lbl, .badge, .brand) { display: none; }
+  body.side-mini .side-head { justify-content: center; padding-inline: 0; }
+  body.side-mini .side-nav { padding-inline: .4rem; }
+  body.side-mini :is(.nav-item, .mod-name) { justify-content: center; padding-inline: 0; }
+  body.side-mini .nav-item::before { left: 1px; width: 3px; height: 18px; margin-top: -9px; }
+  body.side-mini .nav-item[aria-current=page] > svg { background: transparent; }
+  body.side-mini .grp { height: 1px; margin: .5rem .5rem; padding: 0; overflow: hidden; font-size: 0; background: rgba(255, 255, 255, .22); }
+  body.side-mini .sep { margin-inline: .5rem; }
+  body.side-mini .mod[data-roles] { padding-inline: 0; }
+  body.side-mini .mod.soon .mod-name { padding-inline: 0; border-radius: 16px; }
+  body.side-mini #side-mini svg { transform: rotate(180deg); }
+}
+
+/* ---------- top bar: glass capsules floating on the gradient ---------- */
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: 12px .75rem 4px 1rem; color: var(--ink); }
+.crumb {
+  flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  height: 40px; line-height: 38px; font-size: .9375rem; color: #36424e;
+  border: 1px solid var(--glass-line); border-radius: 999px; background: var(--glass); box-shadow: var(--shadow-soft);
+}
+.crumb::before { content: ''; display: inline-block; width: .55rem; height: .55rem; margin-right: .55rem; border-radius: 50%; background: var(--so); vertical-align: .04em; }
+.crumb b { color: var(--ink); font-weight: 700; }
+.so span { min-height: 32px; }
+.user {
+  margin-left: auto; display: flex; align-items: center; gap: .6rem; padding: 3px 3px 3px 4px; font-size: .875rem;
+  border: 1px solid var(--glass-line); border-radius: 999px; background: var(--glass); box-shadow: var(--shadow-soft);
+}
+.avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--shade); color: #fff; font-size: .9375rem; font-weight: 700; box-shadow: 0 0 0 2px #fff; }
+.avatar:empty { display: none; }
+#user-email { max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+#logout { min-height: 34px; padding: .1rem 1rem; background: transparent; color: var(--ink); border-color: var(--btn-line); box-shadow: none; }
+#logout:hover:not(:disabled) { background: #fff; }
+.topbar :focus-visible { outline-color: var(--ink); }
+
+@media (max-width: 899px) { /* the sidebar is a drawer opened by ☰: flush left, rounded on its right edge */
+  #app:not([hidden]) { display: block; }
+  .side {
+    position: fixed; z-index: 30; inset: 0 auto 0 0; height: auto; width: min(17rem, 85vw); margin: 0;
+    border-left: 0; border-radius: 0 28px 28px 0;
+    transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; /* hidden once it has slid out */
+  }
+  body.drawer-open .side { transform: none; visibility: visible; transition: transform .2s ease; box-shadow: 8px 0 32px rgba(0, 0, 0, .35); }
+  .side-backdrop { position: fixed; inset: 0; z-index: 29; background: rgba(16, 24, 32, .5); }
+  #side-mini { display: none; }
+  .topbar { padding-left: .75rem; }
+}
+@media (max-width: 640px) { /* ☰, the crumb and Đăng xuất on one row; the sổ selector on its own row */
+  .topbar { padding: .5rem .5rem 0; gap: .4rem .5rem; }
+  .panel { padding: .5rem .5rem .75rem; }
+  .btn { padding-inline: .9rem; }
+  .so { order: 2; width: 100%; flex-wrap: nowrap; }
+  .so legend { display: none; }
+  .so label { flex: 1; }
+  .so span { padding: 0 .3rem; font-size: .8125rem; text-align: center; height: 100%; }
+  .crumb { padding: 0 .85rem; font-size: .875rem; }
+  .user { padding: 0; border: 0; background: none; box-shadow: none; }
+  .avatar { display: none; }
+  #user-email { position: absolute; width: 1px; height: 1px; max-width: none; overflow: hidden; clip: rect(0 0 0 0); }
+  #logout { min-height: 40px; background: var(--glass); box-shadow: var(--shadow-soft); }
+  /* the report picker is one row that scrolls sideways (the chosen one is scrolled into view) */
+  .seg span { min-height: 36px; font-size: .875rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side, #side-mini svg, .nav-item, .nav-item::before, .btn, .so span, .seg span { transition: none; }
+  .btn:active:not(:disabled) { transform: none; }
+}
+
+/* the white data cards sit softly on the gradient */
+.table-wrap, .bc-kpi, .bc-chart { border-radius: 12px; box-shadow: 0 1px 2px rgba(24, 34, 44, .08), 0 8px 20px -14px rgba(24, 34, 44, .25); }

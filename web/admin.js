@@ -27,7 +27,12 @@ const admErr = e => e && e.message && (e.vi || /[^\x00-\x7F]/.test(e.message)) ?
 async function rpc(f, args) { const { data, error } = await db.rpc(f, args); if (error) throw error; return data; }
 // The Edge Function: a non-2xx answer is a FunctionsHttpError whose context is the Response, with { error: 'Vietnamese text' }.
 async function callFn(body) {
-  const { data, error } = await db.functions.invoke('admin-users', { body });
+  let timer;
+  const wait = new Promise(r => { timer = setTimeout(() => r('timeout'), window.ADM_FN_TIMEOUT || 30000); }); // a hung request must not lock the buttons
+  const res = await Promise.race([db.functions.invoke('admin-users', { body }), wait]);
+  clearTimeout(timer);
+  if (res === 'timeout') throw bad('Máy chủ không trả lời sau 30 giây. Kiểm tra mạng, xem danh sách rồi thử lại.');
+  const { data, error } = res;
   if (error) {
     let msg = null;
     try { const b = await error.context.json(); if (b && b.error) msg = String(b.error); } catch { /* not JSON */ }
@@ -50,14 +55,21 @@ function setRole(role) {
   document.body.dataset.role = role || 'none';
   $$('[data-roles]').forEach(e => { e.hidden = !(role && e.dataset.roles.split(',').includes(role)); });
 }
+function closeDialog() { // #dlg is outside #app: a dialog (with a typed password) must not outlive the session or sit over the gate
+  const d = $('#dlg');
+  adm.busy = false;
+  if (d.open) d.close();
+  d.replaceChildren();
+}
 function gate(title, lines, buttons) { // a full-window notice over the app, which is inert meanwhile
+  closeDialog();
   let g = $('#adm-gate');
-  if (!g) { g = h('div', { id: 'adm-gate', class: 'adm-gate' }); document.body.append(g); }
+  if (!g) { g = h('div', { id: 'adm-gate', class: 'adm-gate', tabindex: '-1' }); document.body.append(g); }
   g.replaceChildren(h('section', { class: 'card', 'aria-labelledby': 'adm-gate-t' }, h('h1', { id: 'adm-gate-t' }, title),
     h('div', { role: 'status' }, lines.map(t => h('p', null, t))), h('div', { class: 'adm-gate-btns' }, buttons)));
   g.hidden = false;
   $('#app').inert = true;
-  focusEl($('button', g));
+  focusEl($('button', g) || g);
 }
 function ungate() {
   const g = $('#adm-gate');
@@ -97,9 +109,12 @@ document.addEventListener('click', e => {
 HOOKS.login.push(loadRole);
 HOOKS.logout.push(() => {
   adm.gen++;
+  closeDialog();
   setRole(null);
   ungate();
-  adm.users = []; adm.usersBuilt = false; adm.lg.built = false; adm.lg.rows = [];
+  adm.email = ''; adm.done = '';
+  adm.users = []; adm.usersBuilt = false; adm.reqU++;
+  Object.assign(adm.lg, { built: false, rows: [], page: 0, count: 0, req: adm.lg.req + 1 });
   $('#panel-nguoidung').replaceChildren(); $('#panel-nhatky').replaceChildren(); // the next person must not see them
 });
 
@@ -140,10 +155,11 @@ function dialog(title, who, fields, save, onSubmit, after) {
   $('.adm-fields', form).append(...fields);
   const dlg = $('#dlg'), prev = dlg.onclose;
   dlg.onclose = () => { // nothing typed (a password) stays in the page
+    if (dlg.open) return; // a queued close event of an earlier dialog, after this one opened
     if (adm.busy) return dlg.showModal(); // Esc cannot always be cancelled (see below); the call is still running, keep the dialog
     dlg.replaceChildren(); prev && prev();
   };
-  const err = $('.error', form);
+  const err = $('.error', form), gen = adm.gen;
   form.addEventListener('submit', async e => {
     e.preventDefault();
     if (adm.busy) return;
@@ -151,6 +167,7 @@ function dialog(title, who, fields, save, onSubmit, after) {
     const was = document.activeElement;
     setBusy(true);
     try { await onSubmit(form); form.reset(); dlg.close(); } catch (x) { err.textContent = admErr(x); }
+    if (gen !== adm.gen) return; // signed out meanwhile: logout already closed and cleared everything
     setBusy(false);
     if (dlg.open) focusEl(was);
     else if (after) await after();
@@ -177,7 +194,7 @@ function buildUsers() {
   p.replaceChildren(
     h('div', { class: 'toolbar adm-bar' }, h('button', { class: 'btn primary', type: 'button', 'data-act': 'add' }, 'Thêm người dùng'),
       h('button', { class: 'btn', type: 'button', 'data-act': 'reload' }, 'Tải lại')),
-    h('p', { class: 'status', role: 'status' }), h('p', { class: 'adm-ok', role: 'status' }), h('p', { class: 'error adm-err', role: 'alert' }),
+    h('p', { class: 'status', role: 'status' }), h('p', { class: 'adm-ok' }), h('p', { class: 'error adm-err', role: 'alert' }),
     h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Bảng người dùng' },
       h('table', { class: 'grid' }, h('thead', null, h('tr', null, h('th', { class: 'act' }, h('span', { class: 'sr-only' }, 'Thao tác')),
         ['E-mail', 'Tên', 'Vai trò', 'Trạng thái', 'Người tạo', 'Ngày tạo'].map(t => h('th', null, t)))), h('tbody'))));
@@ -230,7 +247,7 @@ function renderUsers() {
       h('td', null, vnDay(u.created_at)));
   }));
 }
-const say = (p, msg) => { $('.adm-ok', p).textContent = msg; if (msg) toast(msg); };
+const say = (p, msg) => { $('.adm-ok', p).textContent = msg; if (msg) toast(msg); }; // the toast is the one live announcement; .adm-ok is the persistent copy
 const focusRow = (email, act) => focusEl($(U + ' tr[data-email="' + CSS.escape(email) + '"] [data-act=' + act + ']') || $(U + ' [data-act=add]'));
 
 function roleSelect(u) { // [select, note]: what this person may set on that row
@@ -322,7 +339,7 @@ function buildLog() {
       h('div', { class: 'pager' }, h('button', { class: 'btn', type: 'button', 'data-act': 'prev' }, 'Trang trước'),
         h('label', { class: 'pageinfo' }, 'Trang ', h('input', { class: 'pagego', type: 'number', min: '1', value: '1', 'aria-label': 'Đến trang' }), ' / ', h('span', { class: 'pages' }, '1')),
         h('button', { class: 'btn', type: 'button', 'data-act': 'next' }, 'Trang sau'))),
-    h('p', { class: 'status', role: 'status' }), h('p', { class: 'adm-ok', role: 'status' }),
+    h('p', { class: 'status', role: 'status' }), h('p', { class: 'adm-ok' }),
     h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Bảng nhật ký hoạt động' },
       h('table', { class: 'grid adm-log' }, h('thead', null, h('tr', null, ['Thời gian', 'Người', 'Thao tác', 'Nguồn'].map(t => h('th', null, t)))), h('tbody'))));
   const f = $('form', p), apply = () => { adm.lg.page = 0; loadLog(); };
@@ -334,7 +351,7 @@ function buildLog() {
     apply();
   });
   f.elements.q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(apply, 350); });
-  p.addEventListener('click', e => {
+  p.onclick = e => { // assigned, not added: the panel outlives a rebuild
     const b = e.target.closest('button[data-act]'), tr = e.target.closest('tr.adm-row');
     if (b && !adm.busy) {
       const act = b.dataset.act;
@@ -345,7 +362,7 @@ function buildLog() {
       else if (act === 'next') { adm.lg.page++; loadLog(); }
       else if (act === 'prune') prune();
     } else if (tr && !(getSelection().toString())) toggleRow(tr);
-  });
+  };
   const go = $('.pagego', p), goPage = () => {
     const pages = Math.max(1, Math.ceil(adm.lg.count / PAGE)), n = Math.min(pages, Math.max(1, Math.round(Number(go.value)) || 1)) - 1;
     if (n !== adm.lg.page) { adm.lg.page = n; loadLog(); } else go.value = adm.lg.page + 1;
