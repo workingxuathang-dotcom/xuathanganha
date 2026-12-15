@@ -1,0 +1,65 @@
+# admin-users (Edge Function)
+
+Phục vụ nút "Thêm người dùng", "Đặt lại mật khẩu", "Khóa" của trang quản lý. Giữ khóa service-role ở phía máy chủ.
+Mọi luật phân quyền nằm trong SQL (`010_nguoi_dung.sql`); function này gọi các hàm SQL đó bằng token của người đang đăng nhập,
+rồi mới tạo / đổi mật khẩu / khóa tài khoản đăng nhập.
+
+## Before you run 010 (trước khi chạy 010)
+1. Tài khoản root phải có sẵn trong Auth, tạo bằng tay: Dashboard > Authentication > Users > Add user > Create new user,
+   email `thaibao06061997@gmail.com`, tick **Auto Confirm User**. Tài khoản chung `workingxuathang@gmail.com` cũng phải có.
+   (010 từ chối chạy nếu thiếu, để người lạ không đăng ký trước email của root.)
+2. Dashboard > Authentication, đặt: sign-up TẮT ("Allow new users to sign up"), "Confirm email" BẬT,
+   "Secure email change" BẬT, anonymous sign-ins TẮT. Hiện sign-up đang tắt và confirm đang bật.
+   Sau này nếu bật OAuth / SSO / phone thì nhà cung cấp đó phải trả về email đã xác minh (quyền dựa trên email).
+3. Mọi tài khoản khác đã đăng nhập trong 90 ngày qua phải được thêm vào khối SEED đầu file 010 (kèm vai trò), nếu không 010 sẽ liệt kê họ và dừng.
+4. Chạy `010_nguoi_dung.sql`, rồi chạy CẢ FILE `010_verify.sql` (từ `begin;` đến `rollback;`): không có dòng FAIL là đạt.
+
+## Before deploying (trước khi triển khai function)
+- Đã làm xong các bước trên. Function chỉ chạy đúng khi các hàm SQL của 010 đã có.
+
+## Triển khai (không cần dòng lệnh)
+1. Supabase Dashboard > Edge Functions > Deploy a new function > Via Editor.
+2. Tên function: `admin-users` (đúng như vậy).
+3. Dán toàn bộ nội dung `index.ts` vào, bấm Deploy.
+4. Giữ BẬT "Verify JWT" (mặc định); không dùng `--no-verify-jwt`. Nếu đã đăng nhập mà MỌI lời gọi đều trả 401 "Invalid JWT",
+   báo cho người làm kỹ thuật: dự án dùng khóa ký JWT mới có thể cần xem lại công tắc "legacy JWT secret" của function này.
+   Đừng tắt xác thực để "cho chạy".
+
+Hoặc bằng CLI (đã đăng nhập và link project): `supabase functions deploy admin-users`
+
+Thư viện `@supabase/supabase-js` được ghim ở bản 2.45.x (trong `index.ts`); nâng cấp thì làm có chủ ý và thử lại.
+
+## Khóa bí mật: không phải nhập
+`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` do Supabase tự cấp cho function. Không ghi khóa vào file nào.
+
+Tùy chọn: secret `ALLOWED_ORIGINS` (cách nhau bằng dấu phẩy), ví dụ `https://kho.example.com,null`
+(`null` = mở app từ file://). Không đặt thì mọi nơi gọi được, nhưng vẫn bắt buộc token của root / admin đang hoạt động.
+Đặt: Dashboard > Edge Functions > Secrets, hoặc `supabase secrets set ALLOWED_ORIGINS=...`.
+
+## Cách gọi từ web
+```js
+const { data, error } = await supabase.functions.invoke('admin-users', {
+  body: { action: 'tao', email: 'a@x.com', ten: 'An', role: 'user', password: '...>=10 ký tự' },
+});
+// action: 'tao' | 'dat_lai_mat_khau' | 'xoa'   (xoa = khóa, không xóa thật)
+// Lỗi: HTTP 4xx/5xx, thân JSON { error: 'thông báo tiếng Việt' } (đọc bằng await error.context.json()).
+```
+Mật khẩu tối thiểu 10 ký tự, tối đa 72 byte. Mỗi lần gọi thành công ghi một dòng vào `nhat_ky` (do hàm SQL ghi).
+`tao` với email đã có tài khoản Auth nhưng chưa có trong danh sách người dùng sẽ bị từ chối (409); chỉ người đã có dòng trong
+`app_users` (kể cả đã khóa) mới được mở lại và đặt mật khẩu mới.
+
+Khi hiển thị `mo_ta`, `ten`, `doi_tuong`, `chi_tiet` (và mọi chữ lấy từ nhật ký / danh sách người dùng), web phải dùng
+`textContent` hoặc hàm escape có sẵn, KHÔNG dùng `innerHTML`.
+
+## Nhật ký của function
+Function chỉ ghi log mã lỗi và tên lỗi ngoại lệ (ví dụ `db error 42501`, `auth admin error weak_password`, `admin-users Error`),
+không bao giờ ghi nội dung lỗi, thân yêu cầu hay mật khẩu.
+
+## Kiểm tra sau khi áp dụng (cho người không làm kỹ thuật)
+1. Đăng nhập bằng tài khoản chung `workingxuathang@gmail.com`: vẫn thấy dữ liệu Lệnh SX / Bàn giao / Xuất kho và lưu được.
+2. Đăng nhập bằng root `thaibao06061997@gmail.com`: thấy trang quản lý người dùng và nhật ký.
+3. Thêm thử một người dùng thường (mật khẩu >= 10 ký tự), đăng nhập bằng người đó ở cửa sổ khác: xem và sửa được dữ liệu,
+   NHƯNG không xóa được dòng và không thấy trang quản lý.
+4. Đặt lại mật khẩu người đó, đăng nhập lại bằng mật khẩu mới; sau đó bấm Khóa: người đó không đăng nhập / không thấy dữ liệu nữa.
+5. Mở trang nhật ký: thấy các dòng "Thêm người dùng ...", "Đặt lại mật khẩu ...", "Khóa ...".
+6. Chạy `smoke.sql` (và phần 010 ở cuối nó, chạy riêng): không có dòng nào `ok = false`.

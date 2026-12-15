@@ -1,5 +1,5 @@
 -- Cấu kiện TP-BTP: schema for Supabase (Postgres).
--- Applied migrations are frozen; every change is a new numbered file mirrored here. (Mirrors up to 006.)
+-- Applied migrations are frozen; every change is a new numbered file mirrored here. (Mirrors up to 009.)
 -- One "loai" per original Excel file: XCT = Xuất công trình, DC = Điều chuyển, GCN = Gia công ngoài.
 -- Tables keep only the input columns of each sheet; looked-up columns (INDEX/MATCH by Mã STT in Excel)
 -- come from views that join lenh_sx.
@@ -25,6 +25,7 @@ create table public.lenh_sx (
   trong_luong_rieng numeric,                -- R
   tong_khoi_luong   numeric,                -- S (stored as entered in Excel)
   ghi_chu           text,                   -- T
+  version           int not null default 0, -- 007: bumped by trigger bump_version on every real change
   unique (loai, ma_stt),
   -- 006 added these NOT VALID in production (lenh_sx id 3959, T2775, holds old negative values from Excel).
   constraint lenh_sx_ma_stt_chuan check (ma_stt = upper(btrim(ma_stt)) and ma_stt <> ''),
@@ -43,6 +44,7 @@ create table public.ban_giao (
   muc_dich       text,                      -- U
   nguoi_giao     text,                      -- V
   nguoi_nhan     text,                      -- W
+  version        int not null default 0,    -- 007
   foreign key (loai, ma_stt) references public.lenh_sx (loai, ma_stt) on update cascade,
   constraint ban_giao_ma_stt_chuan check (ma_stt = upper(btrim(ma_stt)) and ma_stt <> '')
 );
@@ -69,8 +71,10 @@ create table public.xuat_kho (
   ghi_chu_2          text,                  -- AD
   client_id          uuid not null default gen_random_uuid()  -- set by the app so a retried insert is not saved twice
                      constraint xuat_kho_client_id_key unique,
+  version            int not null default 0,  -- 007
   foreign key (loai, ma_stt) references public.lenh_sx (loai, ma_stt) on update cascade,
-  constraint xuat_kho_ma_stt_chuan check (ma_stt = upper(btrim(ma_stt)) and ma_stt <> '')
+  constraint xuat_kho_ma_stt_chuan check (ma_stt = upper(btrim(ma_stt)) and ma_stt <> ''),
+  constraint xuat_kho_so_pxk_khong_tam check (so_pxk not like '#%')  -- 009 (NOT VALID in production): no placeholder stored
 );
 create index on public.xuat_kho (loai, ma_stt);
 create index on public.xuat_kho (loai, so_pxk);
@@ -139,7 +143,7 @@ grant execute on function public.phieu_xuat_kho(text, text) to authenticated;
 -- This project does not auto-grant new tables to API roles: grant explicitly.
 grant select, insert, update, delete on public.lenh_sx, public.ban_giao, public.xuat_kho to authenticated;
 grant select on public.v_ban_giao, public.v_xuat_kho to authenticated;
-grant select on public.v_xuat_kho to service_role;
+grant select on public.v_ban_giao, public.v_xuat_kho to service_role;
 
 -- ===== Reports (Báo cáo tab), same as 004_bao_cao_tat_ca.sql (without its drops) =====
 -- 004: reports over all three sổ at once (p_loai null = Tất cả), with the sổ (loai) in the output.
@@ -298,3 +302,610 @@ create trigger audit_row after update or delete on public.lenh_sx  for each row 
 create trigger audit_row after update or delete on public.ban_giao for each row execute function private.audit_row();
 create trigger audit_row after update or delete on public.xuat_kho for each row execute function private.audit_row();
 
+-- ===== Optimistic concurrency (007): version + 1 on every real change; a client-supplied version is ignored =====
+-- The app saves with "where id = :id and version = :version"; 0 rows = someone else saved first.
+-- BEFORE row trigger, so audit_row (AFTER) logs the bumped version; a no-op update keeps version (not logged).
+-- An insert always starts at version 0 (a client value near the int maximum would break the next update).
+create function private.bump_version()
+returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.version := 0;                -- a client-supplied version is ignored
+    return new;
+  end if;
+  new.version := old.version;        -- a client-supplied version is ignored
+  if new is distinct from old then   -- version is equal on both sides now, so this compares the other columns
+    new.version := old.version + 1;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function private.bump_version() from public, anon, authenticated;
+
+create trigger bump_version before insert or update on public.lenh_sx  for each row execute function private.bump_version();
+create trigger bump_version before insert or update on public.ban_giao for each row execute function private.bump_version();
+create trigger bump_version before insert or update on public.xuat_kho for each row execute function private.bump_version();
+
+-- ===== Realtime (008) =====
+-- NEEDS the Supabase realtime schema (realtime.messages, realtime.topic(), realtime.send()): on a plain Postgres
+-- without it, skip this section. Two private topics: kho:presence (Presence), kho:live (Broadcast: client events
+-- focus / lock, server event db). Realtime setting "Allow public access to channels" must be OFF and every
+-- channel created with config: { private: true }.
+create policy "kho receive" on realtime.messages for select to authenticated
+  using (
+    (select realtime.topic()) in ('kho:presence', 'kho:live')
+    and realtime.messages.extension in ('broadcast', 'presence')
+    and coalesce((select (auth.jwt()->>'is_anonymous')::boolean), false) = false
+  );
+create policy "kho send" on realtime.messages for insert to authenticated
+  with check (
+    (select realtime.topic()) in ('kho:presence', 'kho:live')
+    and realtime.messages.extension in ('broadcast', 'presence')
+    and coalesce((select (auth.jwt()->>'is_anonymous')::boolean), false) = false
+  );
+
+-- One "db" message on kho:live per statement per sổ touched: {"t": table, "op": INSERT|UPDATE|DELETE, "loai": sổ}.
+-- 0 rows touched = no message. One trigger per event: Postgres refuses transition tables on multi-event triggers.
+create function private.kho_broadcast()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  ds text[];
+  l  text;
+begin
+  if tg_op = 'INSERT' then
+    select array_agg(distinct n.loai) into ds from new_rows n;
+  elsif tg_op = 'DELETE' then
+    select array_agg(distinct o.loai) into ds from old_rows o;
+  else
+    select array_agg(distinct u.loai) into ds
+    from (select o.loai from old_rows o union all select n.loai from new_rows n) u;
+  end if;
+  begin -- a broadcast must never break a save
+    foreach l in array coalesce(ds, '{}') loop -- 0 rows: array_agg gives null, nothing is sent
+      perform realtime.send(jsonb_build_object('t', tg_table_name, 'op', tg_op, 'loai', l), 'db', 'kho:live', true);
+    end loop;
+  exception when others then
+    raise warning 'kho_broadcast: %', sqlerrm;
+  end;
+  return null; -- AFTER trigger: return value ignored
+end;
+$$;
+revoke execute on function private.kho_broadcast() from public, anon, authenticated;
+
+create trigger kho_broadcast_ins after insert on public.lenh_sx  referencing new table as new_rows                     for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_upd after update on public.lenh_sx  referencing old table as old_rows new table as new_rows for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_del after delete on public.lenh_sx  referencing old table as old_rows                     for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_ins after insert on public.ban_giao referencing new table as new_rows                     for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_upd after update on public.ban_giao referencing old table as old_rows new table as new_rows for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_del after delete on public.ban_giao referencing old table as old_rows                     for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_ins after insert on public.xuat_kho referencing new table as new_rows                     for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_upd after update on public.xuat_kho referencing old table as old_rows new table as new_rows for each statement execute function private.kho_broadcast();
+create trigger kho_broadcast_del after delete on public.xuat_kho referencing old table as old_rows                     for each statement execute function private.kho_broadcast();
+
+-- ===== Số PXK issued by the database (009) =====
+-- AH + YY/MM (Asia/Ho_Chi_Minh) + '-' + sequence (3+ digits), one series per month for all sổ.
+-- The app sends so_pxk = '#' || <uuid of the new phiếu>; the trigger gives every line of that placeholder in the
+-- transaction one number. The counter row lock serialises concurrent creators; a failed insert consumes nothing.
+-- A placeholder is valid only in the one save transaction that sends it; later lines use the real number.
+create table public.so_pxk_dem (
+  ky text primary key,    -- 'YY/MM', month in Asia/Ho_Chi_Minh
+  so int  not null        -- last sequence issued for that month
+);
+alter table public.so_pxk_dem enable row level security;
+create policy "authenticated read" on public.so_pxk_dem for select to authenticated
+  using ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false);
+revoke all on public.so_pxk_dem from anon, authenticated, public;
+grant select on public.so_pxk_dem to authenticated;
+
+create function private.cap_so_pxk()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_key text := 'kho.pxk.h' || md5(new.so_pxk);
+  v_so  text;
+  v_ky  text;
+  v_n   int;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('kho.pxk', 0)); -- see header: waits for an in-flight duplicate
+  -- a retried upsert of a stored line keeps its number
+  select x.so_pxk into v_so from public.xuat_kho x where x.client_id = new.client_id;
+  -- another line of the same phiếu already got one in this transaction
+  if v_so is null then
+    v_so := nullif(current_setting(v_key, true), '');
+  end if;
+  if v_so is null then
+    v_ky := to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YY/MM');
+    insert into public.so_pxk_dem as d (ky, so)
+    select v_ky, coalesce(max((regexp_match(x.so_pxk, '^AH\d{2}/\d{2}-(\d{1,9})$'))[1]::int), 0) + 1
+    from public.xuat_kho x
+    where x.so_pxk like ('AH' || v_ky || '-%')
+    on conflict (ky) do update set so = greatest(d.so + 1, excluded.so)
+    returning d.so into v_n;
+    v_so := 'AH' || v_ky || '-' || lpad(v_n::text, greatest(3, length(v_n::text)), '0');
+  end if;
+  perform set_config(v_key, v_so, true); -- transaction-local; rolled back with a failed savepoint
+  new.so_pxk := v_so;
+  return new;
+end;
+$$;
+revoke execute on function private.cap_so_pxk() from public, anon, authenticated;
+
+create trigger cap_so_pxk before insert on public.xuat_kho
+  for each row when (new.so_pxk like '#%') execute function private.cap_so_pxk();
+
+-- ===== User management, roles, activity log (010) — appended section; mirrors 010_nguoi_dung.sql =====
+-- Needs Supabase Auth (auth.users, auth.jwt(), auth.uid()). The pre-flight and lock-out guards of 010 are NOT
+-- repeated here (they protect a live database); the "authenticated all" policies above are replaced by name.
+-- Before using: both seed accounts must exist and be confirmed in Auth; sign-ups OFF, Confirm email ON, anonymous OFF.
+
+-- 1. Who may use the app. Policies call private functions: authenticated needs USAGE on the schema
+--    (functions there stay unreachable unless EXECUTE is granted; the API does not expose schema private).
+grant usage on schema private to authenticated;
+
+create table if not exists public.app_users (
+  email      text primary key check (email = lower(btrim(email)) and email <> ''),
+  ten        text,
+  role       text not null check (role in ('root', 'admin', 'user')),
+  active     boolean not null default true,
+  created_at timestamptz default now(),
+  created_by text
+);
+alter table public.app_users enable row level security;
+revoke all on public.app_users from anon, authenticated, public;
+grant select on public.app_users to authenticated; -- writes only through the RPCs below
+
+-- SEED. Add every other staff account that signs in today here (section 1b lists the ones you forgot).
+insert into public.app_users (email, ten, role, created_by) values
+  ('thaibao06061997@gmail.com', 'Thái Bảo', 'root',  'seed 010'),
+  ('workingxuathang@gmail.com', 'Quản trị', 'admin', 'seed 010')
+  -- , ('nhanvien@example.com', 'Tên nhân viên', 'user', 'seed 010')
+on conflict do nothing;
+
+-- 2. Role of the caller. security definer: reads app_users past its own RLS (and past recursion in its policy).
+create or replace function private.my_email()
+returns text
+language sql stable set search_path = '' as $$
+  select lower(btrim(auth.jwt()->>'email'));
+$$;
+
+create or replace function private.my_role()
+returns text
+language sql stable security definer set search_path = '' as $$
+  select u.role
+  from public.app_users u
+  where u.email = private.my_email()
+    and u.active
+    and coalesce((auth.jwt()->>'is_anonymous')::boolean, false) = false
+    -- the e-mail must belong to THIS Auth user, confirmed and not banned (a JWT e-mail alone is not enough)
+    and exists (select 1 from auth.users a
+                where a.id = auth.uid() and lower(a.email) = u.email and a.email_confirmed_at is not null
+                  and (a.banned_until is null or a.banned_until <= now()));
+$$;
+revoke execute on function private.my_email(), private.my_role() from public, anon;
+grant execute on function private.my_email(), private.my_role() to authenticated;
+
+-- 3. Policies of the 3 data tables (dropped by name, so it does not matter whether 007-009 ran).
+drop policy if exists "authenticated all" on public.lenh_sx;
+drop policy if exists "kho select" on public.lenh_sx;
+drop policy if exists "kho insert" on public.lenh_sx;
+drop policy if exists "kho update" on public.lenh_sx;
+drop policy if exists "kho delete" on public.lenh_sx;
+create policy "kho select" on public.lenh_sx for select to authenticated using ((select private.my_role()) is not null);
+create policy "kho insert" on public.lenh_sx for insert to authenticated with check ((select private.my_role()) is not null);
+create policy "kho update" on public.lenh_sx for update to authenticated
+  using ((select private.my_role()) is not null) with check ((select private.my_role()) is not null);
+create policy "kho delete" on public.lenh_sx for delete to authenticated using ((select private.my_role()) in ('root', 'admin'));
+
+drop policy if exists "authenticated all" on public.ban_giao;
+drop policy if exists "kho select" on public.ban_giao;
+drop policy if exists "kho insert" on public.ban_giao;
+drop policy if exists "kho update" on public.ban_giao;
+drop policy if exists "kho delete" on public.ban_giao;
+create policy "kho select" on public.ban_giao for select to authenticated using ((select private.my_role()) is not null);
+create policy "kho insert" on public.ban_giao for insert to authenticated with check ((select private.my_role()) is not null);
+create policy "kho update" on public.ban_giao for update to authenticated
+  using ((select private.my_role()) is not null) with check ((select private.my_role()) is not null);
+create policy "kho delete" on public.ban_giao for delete to authenticated using ((select private.my_role()) in ('root', 'admin'));
+
+drop policy if exists "authenticated all" on public.xuat_kho;
+drop policy if exists "kho select" on public.xuat_kho;
+drop policy if exists "kho insert" on public.xuat_kho;
+drop policy if exists "kho update" on public.xuat_kho;
+drop policy if exists "kho delete" on public.xuat_kho;
+create policy "kho select" on public.xuat_kho for select to authenticated using ((select private.my_role()) is not null);
+create policy "kho insert" on public.xuat_kho for insert to authenticated with check ((select private.my_role()) is not null);
+create policy "kho update" on public.xuat_kho for update to authenticated
+  using ((select private.my_role()) is not null) with check ((select private.my_role()) is not null);
+create policy "kho delete" on public.xuat_kho for delete to authenticated using ((select private.my_role()) in ('root', 'admin'));
+
+-- audit_log: root / admin only (was: any signed-in user).
+drop policy if exists "authenticated read" on public.audit_log;
+drop policy if exists "root admin read" on public.audit_log;
+create policy "root admin read" on public.audit_log for select to authenticated
+  using ((select private.my_role()) in ('root', 'admin'));
+
+-- app_users: a member sees own row, root / admin see all. No insert / update / delete policy (and no grant).
+drop policy if exists "xem ban than hoac admin xem tat ca" on public.app_users;
+create policy "xem ban than hoac admin xem tat ca" on public.app_users for select to authenticated
+  using ((select private.my_role()) in ('root', 'admin')
+         or (email = (select private.my_email()) and (select private.my_role()) is not null));
+
+-- 4. Operations log + helpers.
+create table if not exists public.nhat_ky (
+  id        bigint generated always as identity primary key,
+  at        timestamptz default now(),
+  uid       uuid,
+  email     text,
+  ten       text,
+  hanh_dong text not null,
+  doi_tuong text,
+  chi_tiet  jsonb
+);
+create index if not exists nhat_ky_at_idx on public.nhat_ky (at);
+create index if not exists nhat_ky_email_at_idx on public.nhat_ky (email, at);
+alter table public.nhat_ky enable row level security;
+drop policy if exists "root admin read" on public.nhat_ky;
+create policy "root admin read" on public.nhat_ky for select to authenticated
+  using ((select private.my_role()) in ('root', 'admin'));
+revoke all on public.nhat_ky from anon, authenticated, public;
+grant select on public.nhat_ky to authenticated;
+
+-- Text from a client or a form: control characters removed, trimmed, cut to p_n characters.
+create or replace function private.sach(p text, p_n int)
+returns text
+language sql immutable set search_path = '' as $$
+  select left(btrim(regexp_replace(p, '[[:cntrl:]]', '', 'g')), p_n);
+$$;
+revoke execute on function private.sach(text, int) from public, anon, authenticated;
+
+-- Writes one operations row for the caller (uid / e-mail from the JWT, name from app_users). Used by the RPCs.
+create or replace function private.nd_ghi(p_hanh_dong text, p_doi_tuong text, p_chi_tiet jsonb)
+returns void
+language sql security definer set search_path = '' as $$
+  insert into public.nhat_ky (uid, email, ten, hanh_dong, doi_tuong, chi_tiet)
+  select auth.uid(), private.my_email(), (select u.ten from public.app_users u where u.email = private.my_email()),
+         p_hanh_dong, p_doi_tuong, p_chi_tiet;
+$$;
+revoke execute on function private.nd_ghi(text, text, jsonb) from public, anon, authenticated;
+
+-- 5. Data audit: nguon + INSERT.
+alter table public.audit_log add column if not exists nguon text not null default 'app';
+
+create or replace function private.audit_nguon()
+returns text
+language plpgsql stable set search_path = '' as $$
+declare h text;
+begin
+  begin
+    h := current_setting('request.headers', true)::json ->> 'x-nguon';
+  exception when others then
+    h := null; -- header JSON missing or malformed
+  end;
+  if h = 'import' then return 'import'; end if;
+  if auth.uid() is null then return 'sql'; end if;
+  return 'app';
+end;
+$$;
+revoke execute on function private.audit_nguon() from public, anon, authenticated;
+
+-- Same as 006 plus nguon.
+create or replace function private.audit_row()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and old is not distinct from new then
+    return null; -- nothing changed
+  end if;
+  insert into public.audit_log (uid, email, tbl, op, row_id, old, new, nguon)
+  values (auth.uid(), auth.jwt()->>'email', tg_table_name, tg_op, old.id,
+          to_jsonb(old), case when tg_op = 'UPDATE' then to_jsonb(new) end, private.audit_nguon());
+  return null; -- AFTER trigger: return value ignored
+end;
+$$;
+revoke execute on function private.audit_row() from public, anon, authenticated;
+
+create or replace function private.audit_ins()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.audit_log (uid, email, tbl, op, row_id, old, new, nguon)
+  values (auth.uid(), auth.jwt()->>'email', tg_table_name, 'INSERT', new.id, null, to_jsonb(new), private.audit_nguon());
+  return null; -- AFTER trigger: return value ignored
+end;
+$$;
+revoke execute on function private.audit_ins() from public, anon, authenticated;
+
+create or replace trigger audit_ins after insert on public.lenh_sx  for each row execute function private.audit_ins();
+create or replace trigger audit_ins after insert on public.ban_giao for each row execute function private.audit_ins();
+create or replace trigger audit_ins after insert on public.xuat_kho for each row execute function private.audit_ins();
+
+-- 6. RPCs.
+create or replace function public.vai_tro_cua_toi()
+returns text
+language sql stable security definer set search_path = '' as $$
+  select private.my_role();
+$$;
+
+create or replace function public.nguoi_dung_ds()
+returns setof public.app_users
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if private.my_role() is null or private.my_role() not in ('root', 'admin') then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  return query select * from public.app_users u
+    order by case u.role when 'root' then 0 when 'admin' then 1 else 2 end, u.email;
+end;
+$$;
+
+create or replace function public.nguoi_dung_them(p_email text, p_ten text, p_role text)
+returns public.app_users
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_me text;
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_old public.app_users;
+  v_new public.app_users;
+  v_co boolean;
+begin
+  perform pg_advisory_xact_lock(hashtext('public.app_users'));
+  v_me := private.my_role();
+  if v_me is null or v_me not in ('root', 'admin') then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 254 then
+    raise exception 'Email không hợp lệ' using errcode = '22023';
+  end if;
+  if p_role is null or p_role not in ('root', 'admin', 'user') then
+    raise exception 'Vai trò không hợp lệ' using errcode = '22023';
+  end if;
+  if v_me = 'admin' and p_role <> 'user' then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+
+  select * into v_old from public.app_users u where u.email = v_email for update;
+  v_co := found;
+  if v_co then
+    if v_old.active then
+      raise exception 'Người dùng đã tồn tại' using errcode = '23505';
+    end if;
+    if v_me = 'admin' and v_old.role <> 'user' then -- admin cannot touch a root / admin row, even a locked one
+      raise exception 'Không đủ quyền' using errcode = '42501';
+    end if;
+    update public.app_users u
+    set ten = coalesce(nullif(private.sach(p_ten, 100), ''), u.ten), role = p_role, active = true
+    where u.email = v_email returning * into v_new;
+  else
+    insert into public.app_users (email, ten, role, created_by)
+    values (v_email, nullif(private.sach(p_ten, 100), ''), p_role, private.my_email())
+    returning * into v_new;
+  end if;
+
+  perform private.nd_ghi('nguoi_dung_tao', v_email,
+    jsonb_build_object('cu', case when v_co then to_jsonb(v_old) end, 'moi', to_jsonb(v_new)));
+  return v_new;
+end;
+$$;
+
+create or replace function public.nguoi_dung_doi(p_email text, p_ten text, p_role text, p_active boolean)
+returns public.app_users
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_me text;
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_old public.app_users;
+  v_new public.app_users;
+  v_role text;
+  v_active boolean;
+begin
+  perform pg_advisory_xact_lock(hashtext('public.app_users'));
+  v_me := private.my_role();
+  if v_me is null or v_me not in ('root', 'admin') then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  select * into v_old from public.app_users u where u.email = v_email for update;
+  if not found then
+    raise exception 'Không tìm thấy người dùng' using errcode = 'P0002';
+  end if;
+  if p_role is not null and p_role not in ('root', 'admin', 'user') then
+    raise exception 'Vai trò không hợp lệ' using errcode = '22023';
+  end if;
+  v_role := coalesce(p_role, v_old.role);
+  v_active := coalesce(p_active, v_old.active);
+
+  if v_me = 'admin' and (v_old.role <> 'user' or v_role <> 'user') then -- not above 'user', not a root / admin row
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  if v_old.role = 'root' and v_old.active and (v_role <> 'root' or not v_active)
+     and not exists (select 1 from public.app_users u where u.role = 'root' and u.active and u.email <> v_email) then
+    raise exception 'Không thể hạ quyền hoặc khóa root cuối cùng' using errcode = 'ND002';
+  end if;
+  if v_email = private.my_email() and (v_role <> v_old.role or v_active <> v_old.active) then
+    raise exception 'Không thể tự đổi vai trò hoặc khóa chính mình' using errcode = 'ND001';
+  end if;
+
+  update public.app_users u
+  set ten = coalesce(nullif(private.sach(p_ten, 100), ''), u.ten), role = v_role, active = v_active
+  where u.email = v_email returning * into v_new;
+
+  perform private.nd_ghi('nguoi_dung_doi', v_email, jsonb_build_object('cu', to_jsonb(v_old), 'moi', to_jsonb(v_new)));
+  return v_new;
+end;
+$$;
+
+-- Called by the Edge Function BEFORE it changes a password: same matrix as nguoi_dung_doi, plus the activity row.
+create or replace function public.nguoi_dung_dat_lai_mk(p_email text)
+returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_me text;
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_old public.app_users;
+begin
+  v_me := private.my_role();
+  if v_me is null or v_me not in ('root', 'admin') then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  select * into v_old from public.app_users u where u.email = v_email;
+  if not found then
+    raise exception 'Không tìm thấy người dùng' using errcode = 'P0002';
+  end if;
+  if v_me = 'admin' and v_old.role <> 'user' then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  if v_email = private.my_email() then
+    raise exception 'Không thể tự đặt lại mật khẩu của chính mình ở đây' using errcode = 'ND001';
+  end if;
+  perform private.nd_ghi('nguoi_dung_dat_lai_mk', v_email, jsonb_build_object('role', v_old.role));
+end;
+$$;
+
+-- Edge Function only (service_role): the Auth user id of an e-mail, or NULL.
+create or replace function public.nguoi_dung_auth_id(p_email text)
+returns uuid
+language sql stable security definer set search_path = '' as $$
+  select u.id from auth.users u where lower(u.email) = lower(btrim(p_email)) limit 1;
+$$;
+
+create or replace function public.ghi_nhat_ky(p_hanh_dong text, p_doi_tuong text default null, p_chi_tiet jsonb default null)
+returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if private.my_role() is null then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  if p_hanh_dong is null or p_hanh_dong not in ('dang_nhap', 'dang_xuat', 'in_phieu', 'in_bang_ke') then
+    raise exception 'Hành động không hợp lệ' using errcode = '22023';
+  end if;
+  if p_chi_tiet is not null and octet_length(p_chi_tiet::text) > 2048 then
+    raise exception 'Chi tiết quá dài (tối đa 2 KB)' using errcode = '22023';
+  end if;
+  -- throttle: at most 30 rows per e-mail per minute (any action), so one member cannot flood the log
+  if (select count(*) from public.nhat_ky n where n.email = private.my_email() and n.at > now() - interval '1 minute') >= 30 then
+    raise exception 'Quá nhiều thao tác' using errcode = '54000';
+  end if;
+  perform private.nd_ghi(p_hanh_dong, private.sach(p_doi_tuong, 200), p_chi_tiet);
+end;
+$$;
+
+create or replace function public.nhat_ky_don(p_giu_thang int default 12)
+returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_cutoff timestamptz;
+  v_n1 bigint;
+  v_n2 bigint;
+  v_ct jsonb;
+begin
+  if private.my_role() is distinct from 'root' then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  if p_giu_thang is null or p_giu_thang < 3 then
+    raise exception 'Phải giữ nhật ký ít nhất 3 tháng' using errcode = '22023';
+  end if;
+  v_cutoff := now() - make_interval(months => p_giu_thang);
+  select count(*) into v_n1 from public.nhat_ky where at < v_cutoff;
+  select count(*) into v_n2 from public.audit_log where at < v_cutoff;
+  v_ct := jsonb_build_object('giu_thang', p_giu_thang, 'cutoff', to_char(v_cutoff at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD'),
+                             'nhat_ky', v_n1, 'audit_log', v_n2);
+  perform private.nd_ghi('nhat_ky_don', null, v_ct); -- first, so it exists even if the delete fails (it is newer than the cutoff)
+  delete from public.nhat_ky where at < v_cutoff;
+  delete from public.audit_log where at < v_cutoff;
+  return v_ct;
+end;
+$$;
+
+-- Not callable by anon / public; the first six by authenticated (the checks are inside), the last by service_role only.
+revoke execute on function public.vai_tro_cua_toi(), public.nguoi_dung_ds(), public.nguoi_dung_them(text, text, text),
+  public.nguoi_dung_doi(text, text, text, boolean), public.nguoi_dung_dat_lai_mk(text),
+  public.ghi_nhat_ky(text, text, jsonb), public.nhat_ky_don(int), public.nguoi_dung_auth_id(text)
+  from public, anon;
+grant execute on function public.vai_tro_cua_toi(), public.nguoi_dung_ds(), public.nguoi_dung_them(text, text, text),
+  public.nguoi_dung_doi(text, text, text, boolean), public.nguoi_dung_dat_lai_mk(text),
+  public.ghi_nhat_ky(text, text, jsonb), public.nhat_ky_don(int) to authenticated;
+revoke execute on function public.nguoi_dung_auth_id(text) from authenticated;
+grant execute on function public.nguoi_dung_auth_id(text) to service_role;
+
+-- 7. One readable log. Helpers are in schema private (they run as the invoker, so authenticated needs EXECUTE).
+-- Changed columns of an UPDATE as {"col": {"tu": old, "den": new}}, without version (always bumped).
+create or replace function private.json_khac(p_old jsonb, p_new jsonb)
+returns jsonb
+language sql immutable set search_path = '' as $$
+  select jsonb_object_agg(k, jsonb_build_object('tu', p_old->k, 'den', p_new->k))
+  from jsonb_object_keys(p_new) as k
+  where k <> 'version' and (p_old->k) is distinct from (p_new->k);
+$$;
+
+-- 'Thêm dòng Lệnh SX T0123 (sổ GCN)', 'Sửa Xuất kho T0123 (sổ XCT): so_luong 12 → 10', 'Xóa dòng Bàn giao T0456 (sổ DC)'
+create or replace function private.mo_ta_du_lieu(p_tbl text, p_op text, p_old jsonb, p_new jsonb)
+returns text
+language sql immutable set search_path = '' as $$
+  with b as (
+    select case p_tbl when 'lenh_sx' then 'Lệnh SX' when 'ban_giao' then 'Bàn giao' when 'xuat_kho' then 'Xuất kho' else p_tbl end as bang,
+           coalesce(p_new->>'ma_stt', p_old->>'ma_stt', '?')
+             || coalesce(' (sổ ' || coalesce(p_new->>'loai', p_old->>'loai') || ')', '') as dong
+  ), ch as (
+    select e.key as k, coalesce(left((e.value->'tu') #>> '{}', 40), '∅') as o,
+           coalesce(left((e.value->'den') #>> '{}', 40), '∅') as n
+    from jsonb_each(private.json_khac(p_old, p_new)) e
+  )
+  select case p_op
+    when 'INSERT' then 'Thêm dòng ' || b.bang || ' ' || b.dong
+    when 'DELETE' then 'Xóa dòng ' || b.bang || ' ' || b.dong
+    else 'Sửa ' || b.bang || ' ' || b.dong
+         || coalesce(': ' || ((select string_agg(c.k || ' ' || c.o || ' → ' || c.n, ', ' order by c.k)
+                               from (select * from ch order by k limit 3) c)
+                              || case when (select count(*) from ch) > 3 then ' …' else '' end), '')
+  end
+  from b;
+$$;
+
+create or replace function private.mo_ta_thao_tac(p_hanh_dong text, p_doi_tuong text, p_chi_tiet jsonb)
+returns text
+language sql immutable set search_path = '' as $$
+  select case p_hanh_dong
+    when 'dang_nhap'  then 'Đăng nhập'
+    when 'dang_xuat'  then 'Đăng xuất'
+    when 'in_phieu'   then 'In phiếu' || coalesce(' ' || p_doi_tuong, '')
+    when 'in_bang_ke' then 'In bảng kê' || coalesce(' ' || p_doi_tuong, '')
+    when 'nguoi_dung_tao' then 'Thêm người dùng ' || coalesce(p_doi_tuong, '?')
+                               || coalesce(' (' || (p_chi_tiet #>> '{moi,role}') || ')', '')
+    when 'nguoi_dung_doi' then
+      case
+        when (p_chi_tiet #>> '{cu,role}') is distinct from (p_chi_tiet #>> '{moi,role}')
+          then 'Đổi vai trò ' || coalesce(p_doi_tuong, '?') || ': ' || coalesce(p_chi_tiet #>> '{cu,role}', '?')
+               || ' → ' || coalesce(p_chi_tiet #>> '{moi,role}', '?')
+        when (p_chi_tiet #>> '{cu,active}') is distinct from (p_chi_tiet #>> '{moi,active}')
+          then case when (p_chi_tiet #>> '{moi,active}') = 'true' then 'Mở khóa ' else 'Khóa ' end || coalesce(p_doi_tuong, '?')
+        else 'Cập nhật ' || coalesce(p_doi_tuong, '?')
+      end
+    when 'nguoi_dung_dat_lai_mk' then 'Đặt lại mật khẩu ' || coalesce(p_doi_tuong, '?')
+    when 'nhat_ky_don' then 'Dọn nhật ký: xóa ' || coalesce(p_chi_tiet->>'nhat_ky', '0') || ' dòng thao tác và '
+                            || coalesce(p_chi_tiet->>'audit_log', '0') || ' dòng dữ liệu cũ hơn ' || coalesce(p_chi_tiet->>'cutoff', '?')
+    else p_hanh_dong
+  end;
+$$;
+revoke execute on function private.json_khac(jsonb, jsonb), private.mo_ta_du_lieu(text, text, jsonb, jsonb),
+  private.mo_ta_thao_tac(text, text, jsonb) from public, anon;
+grant execute on function private.json_khac(jsonb, jsonb), private.mo_ta_du_lieu(text, text, jsonb, jsonb),
+  private.mo_ta_thao_tac(text, text, jsonb) to authenticated;
+
+create or replace view public.v_nhat_ky with (security_invoker = on) as
+select 'd' || a.id as id, a.at, lower(a.email) as email, u.ten, 'du_lieu'::text as loai_nguon,
+       a.op as hanh_dong, a.tbl as bang, a.row_id,
+       private.mo_ta_du_lieu(a.tbl, a.op, a.old, a.new) as mo_ta,
+       case a.op when 'INSERT' then a.new when 'DELETE' then a.old else private.json_khac(a.old, a.new) end as chi_tiet,
+       a.nguon
+from public.audit_log a
+left join public.app_users u on u.email = lower(a.email)
+union all
+select 't' || n.id, n.at, n.email, coalesce(u.ten, n.ten), 'thao_tac',
+       n.hanh_dong, null::text, null::bigint,
+       private.mo_ta_thao_tac(n.hanh_dong, n.doi_tuong, n.chi_tiet),
+       n.chi_tiet, 'app'
+from public.nhat_ky n
+left join public.app_users u on u.email = n.email;
+revoke all on public.v_nhat_ky from anon, public;
+grant select on public.v_nhat_ky to authenticated;

@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tổng quan (bản thử giao diện tối)</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0c; --card: #141416; --well: #0e0e10; --raise: #1c1c20; --line: rgba(255,255,255,.07);
+  --ink: #f2f2f3; --muted: #a3a3ab; --faint: #8a8a92;
+  --accent: #5b8cff; --on-accent: #0b0b0c;
+  --up: #5fd38d; --down: #ff8a80; --flat: #f2b65a; --meter: #f5c542;
+  --XCT: #5b8cff; --DC: #e76624; --GCN: #00a888; --OTHER: #c4c8cf; /* validated as a set on --card (dataviz validator) */
+  --r-card: 22px; --gap: 14px;
+}
+* { box-sizing: border-box; }
+html { font-size: 16px; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.4;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1, h2, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+button, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- layout: one screen on a laptop, stacked on a phone ---------- */
+.dash { display: grid; gap: var(--gap); padding: 18px 22px 22px; grid-template-columns: 1fr; }
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+h1 { font-size: 2rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+.asof { color: var(--muted); font-size: .875rem; margin-top: 4px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.flabel { color: var(--muted); font-size: .875rem; margin-right: 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px 20px;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chead { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+h2 { font-size: 1rem; font-weight: 600; }
+.sub { color: var(--muted); font-size: .8125rem; }
+@media (min-width: 1024px) and (min-height: 660px) {
+  .dash { height: 100vh; height: 100dvh; grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1.12fr) minmax(0, 1fr); }
+  .top { grid-column: 1 / -1; }
+  .c-kl { grid-column: span 8; } .c-cal { grid-column: span 4; }
+  .c-sum, .c-donut, .c-ph { grid-column: span 4; }
+}
+@media (min-width: 1024px) and (min-height: 660px) and (max-height: 820px) {
+  .dash.dash { padding: 12px 20px 16px; --gap: 12px; } h1 { font-size: 1.75rem; }
+  .dash .card { padding: 14px 18px; } .dash .plot { min-height: 120px; margin-top: 4px; } .dash .hero { margin: 6px 0 0; }
+  .dash .calwrap { margin-top: 6px; } .dash .stat { margin-top: 8px; padding: 8px 12px; } .dash .calkey { margin-top: 6px; }
+}
+@media (min-width: 1700px) { .dash { padding: 28px 36px 32px; --gap: 18px; } .card { padding: 22px 26px; } h1 { font-size: 2.5rem; } }
+
+/* ---------- controls ---------- */
+.seg { display: inline-flex; background: var(--well); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: none; color: var(--muted); padding: 5px 13px; min-height: 30px; border-radius: 999px; cursor: pointer; font-size: .875rem; white-space: nowrap; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-checked="true"] { background: #2b2b31; color: var(--ink); font-weight: 600; }
+.pillsel { appearance: none; background: var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a3ab' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 32px 6px 14px; min-height: 36px; font-size: .875rem; cursor: pointer; }
+.pillsel option { background: var(--card); }
+@media (pointer: coarse) { .seg button, .pillsel, .iconbtn { min-height: 44px; } .iconbtn { min-width: 44px; } }
+
+.pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 3px 10px; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.pill.up { background: rgba(95,211,141,.14); color: var(--up); }
+.pill.down { background: rgba(255,138,128,.14); color: var(--down); }
+.pill.none { background: rgba(255,255,255,.07); color: var(--muted); }
+
+/* ---------- Khối lượng xuất ---------- */
+.hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 10px 0 4px; }
+.big { font-size: clamp(2.4rem, 4.2vw, 3.6rem); font-weight: 600; letter-spacing: -.03em; line-height: 1; }
+.big small { font-size: .42em; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+.hero .vs { color: var(--muted); font-size: .875rem; }
+.plot { position: relative; flex: 1; min-height: 190px; margin-top: 10px; }
+.yaxis { position: absolute; inset: 34px 0 24px 0; pointer-events: none; }
+.yaxis div { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(255,255,255,.07); }
+.yaxis span { position: absolute; left: 0; top: -9px; font-size: .75rem; color: var(--muted); background: var(--card); padding-right: 6px; }
+.cols { position: absolute; inset: 0 0 0 46px; display: flex; gap: clamp(4px, .9vw, 14px); }
+.col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.slot { flex: 1; width: 100%; position: relative; display: flex; align-items: flex-end; justify-content: center; padding-top: 34px; }
+.bar { position: relative; width: 100%; max-width: 58px; height: var(--h); min-height: 10px; border-radius: 16px; border: 1px solid rgba(255,255,255,.05);
+  background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 2px, transparent 2px 8px), #1d1d22; padding: 0; cursor: pointer; }
+.bar::before { content: ""; position: absolute; top: 7px; left: 32%; right: 32%; height: 3px; border-radius: 2px; background: rgba(255,255,255,.5); }
+.bar:hover { background-color: #26262c; }
+.bar[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.bar[aria-checked="true"]::before { background: rgba(11,11,12,.45); }
+.bar.future { cursor: default; opacity: .45; }
+.bar.zero::before, .bar.short[aria-checked="true"]::before { display: none; }
+.bar .val { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); color: var(--on-accent); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.slot > .val { position: absolute; bottom: calc(var(--h) + 38px); left: 50%; transform: translateX(-50%); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.slot .pill { position: absolute; bottom: calc(var(--h) + 8px); left: 50%; transform: translateX(-50%); z-index: 1; background: #0e0e10; border: 1px solid var(--line); }
+.col .lab { height: 24px; line-height: 24px; font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.col .lab.on { color: var(--ink); font-weight: 600; }
+
+/* ---------- Lịch xuất kho ---------- */
+.mnav { display: flex; align-items: center; gap: 4px; }
+.mnav b { font-weight: 600; font-size: .875rem; min-width: 112px; text-align: center; }
+.iconbtn { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: var(--well); cursor: pointer; font-size: 1rem; line-height: 1; }
+.iconbtn:disabled { opacity: .35; cursor: default; }
+.calwrap { flex: 1; min-height: 0; margin-top: 10px; container-type: size; display: flex; flex-direction: column; align-items: center; }
+.calwrap { --cg: 5px; --cw: min(58px, calc((100cqw - 6 * var(--cg)) / 7)); --ch: max(22px, min(var(--cw), calc((100cqh - 42px - 6 * var(--cg)) / 6))); }
+.dow, .calgrid { display: grid; grid-template-columns: repeat(7, var(--cw)); gap: var(--cg); }
+.dow span { font-size: .75rem; color: var(--muted); text-align: center; height: 18px; }
+.calgrid { margin-top: var(--cg); }
+.day { width: var(--cw); height: var(--ch); border-radius: 9px; border: 1px solid transparent; background: var(--raise); color: var(--muted);
+  font-size: .8125rem; padding: 0; position: relative; cursor: pointer; }
+.day.hatch { background: repeating-linear-gradient(135deg, rgba(255,255,255,.06) 0 2px, transparent 2px 7px); border-color: rgba(255,255,255,.04); cursor: default; }
+.day.hatch.fut { color: var(--faint); }
+.day.s1 { background: #2a52b0; color: #fff; } .day.s2 { background: #3f6fe6; color: #fff; }
+.day.s3 { background: #5b8cff; color: #0b0b0c; } .day.s4 { background: #a9c3ff; color: #0b0b0c; }
+.day[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 2px; font-weight: 700; }
+.day.today::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 14px; height: 2px; margin-left: -7px; border-radius: 1px; background: currentColor; }
+.calkey { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: .75rem; color: var(--muted); height: 16px; }
+.calkey i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.calkey .sep { width: 10px; }
+.stat { margin-top: 12px; background: var(--well); border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.stat .k { font-size: 1.375rem; font-weight: 600; letter-spacing: -.01em; }
+.stat .k small { font-size: .6em; color: var(--muted); font-weight: 500; margin-left: 4px; }
+.stat .l { font-size: .8125rem; color: var(--muted); }
+.stat .r { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+
+/* ---------- Tóm tắt ---------- */
+.prose { margin-top: 10px; font-size: .9375rem; color: #d6d6da; line-height: 1.55; max-width: 68ch; flex: 1; min-height: 0; overflow: auto; }
+.prose p + p { margin-top: 6px; }
+.more { background: none; border: 0; padding: 2px 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: .875rem; margin-top: 4px; align-self: flex-start; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.tile { background: var(--well); border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; min-width: 0; }
+.tile .l { font-size: .8125rem; color: var(--muted); }
+.tile .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
+.tile .n { font-size: 1.625rem; font-weight: 600; }
+.tile .c { font-size: .75rem; color: var(--muted); margin-top: 2px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 8px; padding: 2px 8px; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.chip.up { background: rgba(95,211,141,.14); color: var(--up); }
+.chip.down { background: rgba(255,138,128,.14); color: var(--down); }
+.chip.flat { background: rgba(242,182,90,.14); color: var(--flat); }
+
+/* ---------- Tỷ trọng khối lượng ---------- */
+.dbody { flex: 1; min-height: 0; display: flex; align-items: center; gap: 16px; margin-top: 10px; }
+.ring { position: relative; height: 100%; max-height: 210px; min-height: 120px; aspect-ratio: 1; flex: none; }
+.ring svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.ring .seg { cursor: pointer; transition: opacity .15s; }
+.ring.hl .seg:not(.on) { opacity: .28; }
+.ring .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+.ring .mid b { font-size: 1.25rem; font-weight: 600; line-height: 1.1; }
+.ring .mid span { font-size: .75rem; color: var(--muted); }
+.legend { flex: 1; min-width: 0; max-width: 300px; display: flex; flex-direction: column; gap: 2px; }
+.legend button { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: none; border: 0; border-radius: 8px; padding: 5px 6px; cursor: pointer; font-size: .8125rem; }
+.legend button:hover, .legend button.on { background: var(--raise); }
+.legend i { width: 10px; height: 10px; border-radius: 50%; }
+.legend .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend .pc { font-weight: 600; }
+.legend .dim { opacity: .55; }
+.insight { margin-top: 10px; font-size: .875rem; color: #d6d6da; }
+.dctl { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+/* ---------- Phiếu xuất gần đây ---------- */
+.meter { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.meter .mv { font-size: 1.75rem; font-weight: 600; line-height: 1; }
+.meter .ml { font-size: .75rem; color: var(--muted); }
+.ticks { flex: 1; display: flex; justify-content: space-between; height: 30px; min-width: 0; }
+.ticks i { flex: 0 1 4px; min-width: 2px; border-radius: 2px; background: #2b2b31; }
+.ticks i.f { background: var(--meter); }
+.plist { flex: 1; min-height: 0; overflow: auto; margin-top: 10px; border-top: 1px solid var(--line); }
+.plist li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; align-items: center; padding: 7px 2px; border-bottom: 1px solid var(--line); }
+.plist .px { font-weight: 600; font-size: .875rem; white-space: nowrap; }
+.plist .dt { grid-column: 1; font-size: .75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plist .kl { font-weight: 600; font-size: .875rem; text-align: right; white-space: nowrap; }
+.plist .ct { grid-column: 2 / 4; font-size: .75rem; color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16ch; justify-self: end; }
+.sochip { display: inline-flex; align-items: center; gap: 5px; border-radius: 7px; padding: 1px 7px; font-size: .75rem; font-weight: 600; border: 1px solid; }
+.sochip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.sochip.XCT { color: #8fb0ff; border-color: rgba(91,140,255,.45); background: rgba(91,140,255,.12); }
+.sochip.DC { color: #ff9d6b; border-color: rgba(231,102,36,.5); background: rgba(231,102,36,.12); }
+.sochip.GCN { color: #3fd0b0; border-color: rgba(0,168,136,.5); background: rgba(0,168,136,.12); }
+.all { margin-top: 10px; color: var(--ink); font-size: .875rem; font-weight: 600; text-decoration: none; align-self: flex-start; border-radius: 6px; }
+.all:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- tooltip ---------- */
+#tip { position: fixed; z-index: 10; pointer-events: none; background: #f2f2f3; color: #0b0b0c; border-radius: 10px; padding: 6px 10px;
+  font-size: .8125rem; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.5); max-width: 260px; transform: translate(-50%, calc(-100% - 10px)); }
+#tip[hidden] { display: none; }
+#tip span { display: block; font-weight: 400; color: #3a3a40; }
+
+/* ---------- phone / tablet ---------- */
+@media (max-width: 1023px), (max-height: 659px) {
+  .plot { flex: none; height: 240px; }
+  .calwrap { container-type: inline-size; flex: none; --ch: var(--cw); }
+  .dbody { flex: none; }
+  .ring { height: 160px; }
+  .plist { flex: none; overflow: visible; }
+  .prose { overflow: visible; }
+}
+@media (min-width: 720px) and (max-width: 1023px) {
+  .dash { grid-template-columns: 1fr 1fr; }
+  .top, .c-kl { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .dash { padding: 14px 12px 20px; --gap: 12px; }
+  .card { padding: 16px; border-radius: 18px; }
+  .cols { left: 38px; gap: 4px; }
+  .col .lab { font-size: .6875rem; }
+  .bar { border-radius: 10px; }
+  .bar .val { display: none; }
+  .dbody { flex-direction: column; align-items: stretch; } .ring { align-self: center; } .legend { max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="dash">
+  <header class="top">
+    <div>
+      <h1>Tổng quan</h1>
+      <p class="asof" id="asof"></p>
+    </div>
+    <div class="filters">
+      <div><span class="flabel" id="lb-so">Sổ</span><span class="seg" role="radiogroup" aria-labelledby="lb-so" id="f-so"></span></div>
+      <label><span class="flabel">Năm</span><select class="pillsel" id="f-nam"></select></label>
+    </div>
+  </header>
+
+  <section class="card c-kl" aria-labelledby="h-kl">
+    <div class="chead">
+      <h2 id="h-kl">Khối lượng xuất</h2>
+      <span class="seg" role="radiogroup" aria-label="Chia theo" id="f-mode"></span>
+    </div>
+    <p class="sub" id="kl-cap" style="margin-top:8px"></p>
+    <div class="hero"><span class="big num" id="kl-big"></span><span id="kl-pill"></span><span class="vs" id="kl-vs"></span></div>
+    <div class="plot">
+      <div class="yaxis" id="yaxis" aria-hidden="true"></div>
+      <div class="cols" id="bars" role="radiogroup"></div>
+    </div>
+  </section>
+
+  <section class="card c-cal" aria-labelledby="h-cal">
+    <div class="chead">
+      <h2 id="h-cal">Lịch xuất kho</h2>
+      <div class="mnav">
+        <button class="iconbtn" type="button" id="cal-prev" aria-label="Tháng trước">‹</button>
+        <b id="cal-m" aria-live="polite"></b>
+        <button class="iconbtn" type="button" id="cal-next" aria-label="Tháng sau">›</button>
+      </div>
+    </div>
+    <div class="calwrap">
+      <div class="dow" aria-hidden="true"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+      <div class="calgrid" id="cal" role="group" aria-labelledby="h-cal cal-m"></div>
+      <div class="calkey" aria-hidden="true">Ít <i style="background:#2a52b0"></i><i style="background:#3f6fe6"></i><i style="background:#5b8cff"></i><i style="background:#a9c3ff"></i> Nhiều
+        <span class="sep"></span><i style="background:repeating-linear-gradient(135deg,rgba(255,255,255,.18) 0 2px,transparent 2px 5px)"></i> Chưa đến</div>
+    </div>
+    <div class="stat" id="cal-stat" aria-live="polite"></div>
+  </section>
+
+  <section class="card c-sum" aria-labelledby="h-sum">
+    <div class="chead"><h2 id="h-sum">Tóm tắt</h2><span class="sub">Tính tự động từ số liệu</span></div>
+    <div class="prose" id="sum"></div>
+    <button class="more" type="button" id="sum-more" aria-expanded="false" aria-controls="sum">Xem thêm</button>
+    <div class="tiles">
+      <div class="tile"><div class="l" id="t1-l"></div><div class="row"><span class="n num" id="t1-n"></span><span id="t1-c"></span></div><div class="c" id="t1-s"></div></div>
+      <div class="tile"><div class="l">Công trình đang xuất</div><div class="row"><span class="n num" id="t2-n"></span><span id="t2-c"></span></div><div class="c" id="t2-s"></div></div>
+    </div>
+  </section>
+
+  <section class="card c-donut" aria-labelledby="h-donut">
+    <div class="chead">
+      <h2 id="h-donut">Tỷ trọng khối lượng</h2>
+      <select class="pillsel" id="f-per" aria-label="Khoảng thời gian"></select>
+    </div>
+    <div class="dctl"><span class="seg" role="radiogroup" aria-label="Chia theo" id="f-by"></span></div>
+    <div class="dbody">
+      <div class="ring" id="ring"><svg viewBox="0 0 200 200" role="img" id="ring-svg"></svg><div class="mid" aria-hidden="true"><b class="num" id="ring-t"></b><span>tấn</span></div></div>
+      <div class="legend" id="legend" role="group" aria-label="Chú giải"></div>
+    </div>
+    <p class="insight" id="insight"></p>
+  </section>
+
+  <section class="card c-ph" aria-labelledby="h-ph">
+    <div class="chead"><h2 id="h-ph">Phiếu xuất gần đây</h2></div>
+    <div class="meter">
+      <div><div class="mv num" id="m-v"></div><div class="ml">KL đã xuất / KL lệnh</div></div>
+      <div class="ticks" id="ticks" role="img"></div>
+    </div>
+    <ul class="plist" id="plist" aria-labelledby="h-ph"></ul>
+    <a class="all" href="../web/index.html">Xem tất cả phiếu <span aria-hidden="true">↗</span></a>
+  </section>
+</main>
+<div id="tip" hidden></div>
+
+<script>
+const DATA = {"asOf":"2026-12-14","lhx":["XUẤT ĐI CÔNG TRÌNH","XUẤT TRẢ","XUẤT KHẨU","XUẤT CHO NHÀ XE PPL MƯỢN","ĐIỀU CHUYỂN NỘI BỘ","ĐIỀU CHUYỂN QUA XƯỞNG INDUS","XUẤT TRẢ HÀNG","XUẤT GIA CÔNG NGOÀI","XUẤT TEST MẪU"],"ctName":{"0":"NỘI BỘ NHÀ MÁY LONG AN 2026","10725-016":"DGRP 3 SETS OF RUBBER TIRED GANTRY CRANE","NB.D0.20.045":"SỬA NHÀ BÀ TRỊNH THỊ  THU HIỀN","10625-030":"DGRP GA T2 CẢNG HÀNG KHÔNG QT PHÚ QUỐC","A01A25BCH02-03-006":"THI CÔNG HÀNG RÀO TẠM BÌNH CHÁNH","10625-036":"DGRP APEC S3","10625-045":"DGRP CẦU VƯỢT MỸ THỦY - NAM ANH","TCTN.D3.26.002":"DỰ ÁN NHÀ MÁY CƠ KHÍ INDUS BÌNH CHÁNH - GIA CÔNG SƠN BỂ MẠ","10624-033":"ĐÓNG MỚI 5 CẨU RTG 6+1","10725-002":"DGRP PERDAMAN UREA PLANT TOWERS GAL AU","10624-015":"CẦU ỐNG LỒNG DI ĐỘNG SÂN BAY LONG THÀNH","10625-031":"DGRP CẦU ĐI BỘ SÔNG SÀI GÒN - CẦU CHÍNH","10625-041":"KCN Nhơn Trạch 6D","10626-030":"DG KHO LẠNH KHO KHÔ CT TNHH IGARASHI VN","10625-062":"DGRP CẦU ĐI BỘ QUA SÔNG SÀI GÒN","10626-008":"DG SÂN VẬN ĐỘNG PVF HƯNG YÊN","10626-051":"DG SÂN VẬN ĐỘNG HÙNG VƯƠNG","10626-107":"DG KIM LONG KHO LINH KIỆN 1,2","10726-041":"DG XK 4 SETS RUBBER TIRED GANTRY CRANES","10627-019":"DG TN 18 CÔNG TRÌNH PHỤ TRỢ (CÔNG VIÊN)","10626-163":"DG TN NM CB NS TIẾN PHÁT NÔNG - SA ĐÉC","10626-138":"NM CHẾ BIẾN NÔNG SẢN TIẾN PHÁT NÔNG","10626-110":"DG TN NM CÀ PHÊ TRUNG NGUYÊN LEGEND","TCTN.D3.25.026":"Dự Án Khu Căn Hộ Ngọc Lục Bảo _ The Emerald 68","XKNN. D0.25.060":"BISON GENERATION STATION, USA - STEEL STRUCTURE","TCTN.D2.24.022":"NHÀ MÁY CƠ KHÍ CHẾ TẠO ĐẠI DŨNG VŨNG TÀU","10725-003":"DGRP BISON-STRUCTURE\nSTEEL","1072\n5-003":"BISON GENERATION STATION, USA - STEEL STRUCTURE","A05A25LAN02-03-012":"DDC3 - BÁN MÁI MỞ RỘNG XƯỞNG LA2","11925-007":"BISON GENERATION STATION, USA - DUCTING","12725-005":"GYPSUM CIMPOR","10626-003":"NHÀ MÁY CÔNG TY TNHH THỨC ĂN CHĂN NUÔI MOSCOW VIỆT NAM","10625-034":"DGRP BẢO DƯỠNG TÀU BAY 1 HKQT LONG THÀNH","10925-007":"DGRP BISON-SDM ATO AND TED","TCTN.3DMT.24.005":"NHÀ MÁY CƠ KHÍ CÔNG NGHỆ CAO NGHI SƠN","10725-012":"DGRP EVAPCO - GREGORY - DUCTING","A01A24BCH02-03-009_A01":"6 NHÀ TẠM_(15X20)M_NM BÌNH CHÁNH","10725-105":"DGRP MTE INDIA PROCESS PLANT PROJECT","10825-048":"D2 KHO CẢNG ĐẦU MỐI XĂNG DẦU HẬU GIANG","10625-035":"KHO 1 NỐI DÀI (KHO THAN) - NMNL2 HPDQ","TCTN.DNS.26.004":"DỰ ÁN ĐƯỜNG CAO TỐC VIN","10725-007":"DGRP BISON-SDM ATO AND TED","10625-030 DGRP":"GA T2 CẢNG HÀNG KHÔNG QT PHÚ QUỐC","10725-002 DGRP":"PERDAMAN UREA PLANT TOWERS GAL AU","10725-001":"DGRP STRUCTURE STEEL - GT1","10625-049":"DGRP 120MW CCGT POWER PLANT AT BKPS","10725-007 DGRP":"BISON-SDM ATO AND TED","A04A25BCH01-04-016":"DDC 2 - Thi công Cổng trục 30T+10T+10T (Bình Chánh)","CTNB.DVT.26.00":"5S Nhà máy Vũng Tàu","10626-033":"KIM LONG XƯỞNG SẢN XUẤT GHẾ","11725-093":"D2 KANDA","10725-008":"DGRP EVAPCO-GREGORY-STRUCTURAL STEEL","0625-049":"DGRP 120MW CCGT POWER PLANT AT BKPS","A04A24LAN02-03-004_A04":"NHÀ Ở CÔNG NHÂN (GẦN TRẠM CÂN) (17.5X29.6) m2_3 TẦNG","10726-053":"DG DUKE","10725-001 DGRP":"STRUCTURE STEEL - GT1","10626-048":"APEC S2","D0.21.058":"NHÀ XƯỞNG VŨNG TÀU","10725-011":"VIOLA - DUCTING","10726-039":"DG BERAKAS POWER STATION CYCLE GAS TURB","10626-022":"DU LỊCH SINH THÁI NGHỈ DƯỠNG GIẢI TRÍ NÚI CHỨA CHAN","10726-015":"DG PIPERACK JFE","10726-080":"CP2","10725-092":"DGRP 200POR9251285 STEEL WI1 PHASE 2","10626-010":"DGRP FACADE SÂN BAY PHÚ QUỐC","10725-009":"DGRP VIOLA - STRUCTURAL STEEL","10726-091":"DG MTE LA INDIA PROCESS PLANT PKG4","DỰ ÁN NỘI BỘ NHÀ MÁY BÌNH CHÁNH":"DỰ ÁN NỘI BỘ NHÀ MÁY BÌNH CHÁNH","10D00-003.11":"DỰ ÁN NỘI BỘ NHÀ MÁY BÌNH CHÁNH","10726-054":"DG VIOLA CONDENSATE TANK","10626-025":"DG CONDENSATE TANK\nBISON","10726-046":"DG XK WOLF SUMMIT PRJ DUCTING SDM+TED","10726-141":"DG XK SHIPLIFT ÚC","10725-018":"DGRP GHAZLAN","10625-069":"DGRP NHÀ ĐỂ XE SÂN BAY LONG THÀNH","10726-118":"DANIELI_DPC45EU72671 -  USA - STRUCTURES","10726-104":"DG XK DAIDUNG 325010 - 70923636 - NIPSCO","12726-100":"MT NOVELIS LATCHFORD","11726-139":"D2 XK KRP CONSTRUCTION PROJECT","10726-040":"DG XK BPI HO REDEV SUPPLY MATERIAL","10726-065":"DG XK MCNEW STRUCTURAL STEEL","10D00-003":"DG ĐẦU TƯ BÌNH CHÁNH","A05A25LAN02-03-002":"DỰ ÁN NỘI BỘ NHÀ MÁY LONG AN","10626-076":"DG TN SÂN BAY PHÚ QUỐC CẦU ỐNG CỐ ĐỊNH","13626-002":"NS TN CAO TỐC VIN","10726-066":"DG XK MCNEW DUCTNG SDM & TED","11D00-004.44 D2":"DỰ ÁN NỘI BỘ NHÀ MÁY LONG AN","11D26-024 D2 MỞ RỘNG XƯỞNG LA4_DIII":"DỰ ÁN NỘI BỘ NHÀ MÁY LONG AN","11726-126":"D2 XK TOSHIMA C","XKNN.D0.25.038":"GREGORY_STEEL STRUCTURE (TEXAS, USA)","10725-\n008":"GREGORY_STEEL\nSTRUCTURE\n(TEXAS, USA)","10724-061":"ATLASSIAN PROJECT FOR NODES FABRICATION","TCTN.D3.25.008":"DỰ ÁN KHO CẢNG ĐẦU MỐI XĂNG DẦU HẬU GIANG","11925-021":"DGRP INTERCONNECTING PIPING KINGSTON","A012412210043":"DỰ ÁN NỘI BỘ CHO NHÀ MÁY AN HẠ - 2025","10625-028":"DGRP NMSX XE MÁY ĐIỆNVINFAST VŨNG ÁNG","10725-021":"DGRP\nINTERCONNECTING\nPIPING KINGSTON","10625-106":"DGRP XL DIOXIN SÂN BAY BIÊN HÒA GĐ1","10724-003":"KINGSTON (TENNESSEE, USA) - STEEL STRUCTURE","10626-009":"DGRP VINFAST NHÀ MÁY LTNL VŨNG ÁNG","10626-059":"DG MASCOT GARMENT FACTORY","10626-056":"DG APF Đồng Nai","10726-079":"Q202601_MTE LA INDIA TANK &\nPLATEWORK PACKAGE","10D00-002":"ĐẦU TƯ NHÀ MÁY AN HẠ","10726-014":"10726-014 DG BEDPLATE FOR HOIST 625T","10926-122":"DG XK RENTAL BUILDING","10725-143":"DG DANIELI DPC45EU7 PACIFIC","10726-117":"DANIELI _ DPC45EUF-USA_SILO","10726-043":"DG XK WOLF SUMMIT PRJ STRUCTURAL STEEL","10626-101":"NDT2 NHÀ MÁY SỢI NINH THUẬN","10726-171":"DG XK CP2X - STRUCTURAL STEEL"},"so":{"XCT":{"day":{"2026-01-06":[216,1,1,{"0":216}],"2026-01-08":[247.7,1,8,{"0":247.7}],"2026-01-11":[77.9,1,2,{"0":77.9}],"2026-01-18":[16746.7,2,4,{"0":16746.7}],"2026-01-20":[13224,1,1,{"0":13224}],"2026-01-22":[314.3,1,5,{"0":314.3}],"2026-01-24":[50.2,1,1,{"0":50.2}],"2026-01-25":[57,1,1,{"0":57}],"2026-01-27":[1183.6,1,11,{"0":1183.6}],"2026-01-31":[554.1,1,2,{"0":554.1}],"2026-02-05":[105,2,6,{"0":105,"1":0}],"2026-02-09":[1108.4,1,4,{"0":1108.4}],"2026-02-25":[61,1,2,{"0":61}],"2026-03-05":[960,2,2,{"0":960}],"2026-03-06":[1107.8,1,4,{"0":1107.8}],"2026-03-07":[0,1,1,{"0":0}],"2026-03-10":[9.2,1,1,{"0":9.2}],"2026-03-16":[2255.8,1,1,{"0":2255.8}],"2026-03-17":[13264,1,2,{"0":13264}],"2026-03-21":[392.1,1,2,{"0":392.1}],"2026-03-24":[310.8,1,11,{"2":310.8}],"2026-03-25":[545.3,1,1,{"0":545.3}],"2026-03-28":[141.3,1,1,{"0":141.3}],"2026-03-30":[1050,1,1,{"0":1050}],"2026-04-13":[346.4,1,4,{"0":346.4}],"2026-04-14":[9683,1,1,{"3":9683}],"2026-04-16":[9780.9,2,11,{"0":9780.9}],"2026-04-28":[195.9,1,2,{"0":195.9}],"2026-05-04":[517.3,2,3,{"0":517.3}],"2026-05-05":[40,1,1,{"0":40}],"2026-06-11":[0,1,37,{"0":0}],"2026-06-16":[30,1,3,{"0":30}],"2026-06-26":[345,1,4,{"0":345}],"2026-06-27":[50,1,4,{"0":50}],"2026-07-07":[3132.6,1,2,{"0":3132.6}],"2026-07-08":[361.8,1,3,{"0":361.8}],"2026-07-14":[1589.6,1,2,{"0":1589.6}],"2026-07-17":[466.7,1,20,{"0":466.7}],"2026-07-20":[39318.3,1,36,{"0":39318.3}],"2026-07-22":[190,1,2,{"0":190}],"2026-07-23":[200,1,1,{"0":200}],"2026-07-25":[255,1,2,{"0":255}],"2026-08-01":[326.6,1,2,{"0":326.6}],"2026-08-07":[2982.4,1,63,{"0":2982.4}],"2026-08-09":[300,1,1,{"0":300}],"2026-08-13":[3411.1,1,1,{"0":3411.1}],"2026-08-18":[262,1,7,{"0":262}],"2026-08-22":[2040,1,2,{"0":2040}],"2026-08-26":[464.3,1,51,{"0":464.3}],"2026-08-27":[1330.5,1,1,{"0":1330.5}],"2026-08-30":[3351.7,1,121,{"0":3351.7}],"2026-09-04":[963.1,1,42,{"0":963.1}],"2026-09-08":[5163.1,1,4,{"0":5163.1}],"2026-09-10":[3529.5,1,165,{"0":3529.5}],"2026-09-12":[4263.1,2,57,{"0":4263.1}],"2026-09-18":[2253.1,2,23,{"0":2253.1}],"2026-09-22":[1494.3,2,186,{"0":1494.3}],"2026-09-26":[2374.9,2,20,{"0":2374.9}],"2026-09-30":[1362.1,1,1,{"0":1362.1}],"2026-10-01":[584.3,1,2,{"0":584.3}],"2026-10-04":[110,1,1,{"0":110}],"2026-10-05":[800,1,1,{"0":800}],"2026-10-12":[1581.7,2,99,{"0":1581.7}],"2026-10-13":[0,1,4,{"0":0}],"2026-10-16":[276.5,1,1,{"0":276.5}],"2026-10-20":[1688,2,18,{"0":1688}],"2026-10-23":[563.4,1,40,{"0":563.4}],"2026-10-27":[900,2,103,{"0":900}],"2026-10-29":[834.7,1,7,{"0":834.7}],"2026-10-30":[1556.6,1,4,{"0":1556.6}],"2026-10-31":[137.4,1,1,{"0":137.4}],"2026-11-03":[0,1,6,{"0":0}],"2026-11-06":[960.7,1,4,{"0":960.7}],"2026-11-10":[12500,2,2,{"0":12500}],"2026-11-11":[14210,1,1,{"0":14210}],"2026-11-12":[1098.5,2,30,{"0":1098.5}],"2026-11-20":[399,1,3,{"0":399}],"2026-11-23":[418.1,1,50,{"0":418.1}],"2026-11-26":[79.3,1,1,{"0":79.3}],"2026-11-27":[2050.2,1,21,{"0":2050.2}],"2026-12-04":[933.5,1,3,{"0":933.5}],"2026-12-08":[758.4,1,52,{"0":758.4}],"2026-12-09":[136.1,1,13,{"0":136.1}]},"mon":{"2026-01":[32671.5,11,36],"2026-02":[1274.3,4,12],"2026-03":[20036.4,12,27],"2026-04":[20006.2,5,18],"2026-05":[557.3,3,4],"2026-06":[425,4,48],"2026-07":[45514,8,68],"2026-08":[14468.5,9,249],"2026-09":[21403.3,12,498],"2026-10":[9032.6,15,281],"2026-11":[31715.7,11,118],"2026-12":[1828,3,68]},"yr":{"2026":[198932.8,97,1427]},"ct":{"2026-01":{"10725-016":1908.9,"NB.D0.20.045":77.9,"10625-030":29766,"A01A25BCH02-03-006":314.3,"10625-036":50.2,"10625-045":554.1},"2026-02":{"TCTN.D3.26.002":0,"10725-016":166,"10625-045":1108.4},"2026-03":{"10624-033":960,"10625-045":14764,"":0,"10725-016":9.2,"10625-036":3992.3,"10725-002":310.8},"2026-04":{"10625-045":346.4,"":9683,"10624-015":9780.9,"10625-031":195.9},"2026-05":{"10624-033":468,"10625-036":49.3,"10625-041":40},"2026-06":{"10624-015":0,"10626-030":30,"10625-030":395},"2026-07":{"10624-015":3132.6,"10625-062":361.8,"10626-008":41107.9,"10625-031":466.7,"10626-051":445},"2026-08":{"10625-031":3999.6,"10626-030":2982.4,"10626-051":300,"10624-015":2040,"10626-008":464.3,"10626-107":1330.5,"10625-030":3351.7},"2026-09":{"10625-036":963.1,"10626-051":8814.3,"10626-008":9830.8,"10625-045":1795},"2026-10":{"10625-031":3205.1,"10626-051":3474.5,"10625-030":1700,"10726-041":653,"10624-015":0},"2026-11":{"10624-015":0,"10625-045":1359.6,"10627-019":2000,"10626-051":24710,"10726-041":699.4,"10626-163":478.4,"10626-138":418.1,"10626-110":2050.2},"2026-12":{"10626-051":933.5,"10726-041":894.5}},"und":[0,0],"lenh":[198932.8,198932.8],"recent":[["AH26/12-123","2026-12-09","DG XK 4 SETS RUBBER TIRED GANTRY CRANES",136.1,13],["AH26/12-112","2026-12-08","DG XK 4 SETS RUBBER TIRED GANTRY CRANES",758.4,52],["AH26/12-046","2026-12-04","DG SÂN VẬN ĐỘNG HÙNG VƯƠNG",933.5,3],["AH26/11-338","2026-11-27","DG TN NM CÀ PHÊ TRUNG NGUYÊN LEGEND",2050.2,21],["AH26/11-321","2026-11-26","DG XK 4 SETS RUBBER TIRED GANTRY CRANES",79.3,1],["AH26/11-280","2026-11-23","NM CHẾ BIẾN NÔNG SẢN TIẾN PHÁT NÔNG",418.1,50],["AH26/11-254","2026-11-20","DGRP CẦU VƯỢT MỸ THỦY - NAM ANH",399,3],["AH26/11-145","2026-11-12","DG TN NM CB NS TIẾN PHÁT NÔNG - SA ĐÉC",478.4,18]],"ct30":["10625-045","10626-138","10726-041","10626-110","10626-051"],"ct30p":["10625-031","10626-051","10624-015","10625-030","10625-045","10627-019","10726-041","10626-163"]},"DC":{"day":{"2026-01-02":[33755.3,5,35,{"4":33755.3}],"2026-01-03":[31192.3,5,36,{"4":31192.3}],"2026-01-04":[29688.4,3,40,{"4":29688.4}],"2026-01-05":[21509.7,5,85,{"4":21509.7}],"2026-01-06":[31929.9,4,14,{"4":31929.9}],"2026-01-09":[44508.4,5,129,{"4":44508.4}],"2026-01-07":[9569.3,4,34,{"4":9569.3}],"2026-01-08":[22492.5,3,34,{"4":22492.5}],"2026-01-10":[16162.9,3,7,{"4":16162.9}],"2026-01-11":[7,1,2,{"4":7}],"2026-01-12":[18397.9,5,141,{"4":18397.9}],"2026-01-13":[10005.1,5,35,{"4":10005.1}],"2026-01-14":[4428,4,21,{"4":4428}],"2026-01-15":[30797.4,4,52,{"4":30797.4}],"2026-01-16":[22618.6,6,55,{"4":22618.6}],"2026-01-17":[14758.9,2,28,{"4":14758.9}],"2026-01-18":[7588.7,1,21,{"4":7588.7}],"2026-01-21":[49951.7,7,75,{"4":49951.7}],"2026-01-20":[2642.4,2,5,{"4":2642.4}],"2026-01-22":[22064.6,5,46,{"4":22064.6}],"2026-01-24":[29363.7,5,31,{"4":29363.7}],"2026-01-25":[15069,1,14,{"4":15069}],"2026-01-26":[20754.8,5,36,{"4":20754.8}],"2026-01-27":[17295,4,116,{"4":17295}],"2026-01-28":[9343.7,4,16,{"4":9343.7}],"2026-01-29":[30349.6,3,42,{"4":30349.6}],"2026-01-30":[8028.2,1,6,{"4":8028.2}],"2026-01-31":[6943.1,4,25,{"4":6943.1}],"2026-02-01":[950,1,1,{"4":950}],"2026-02-02":[2198.8,1,4,{"4":2198.8}],"2026-02-03":[30926,3,3,{"4":30926}],"2026-02-04":[24037.6,4,83,{"4":24037.6}],"2026-02-05":[47292.7,5,108,{"4":47292.7}],"2026-02-07":[7814.1,4,33,{"4":7814.1}],"2026-02-08":[3398.6,3,16,{"4":3398.6}],"2026-02-09":[22593.7,2,86,{"4":22593.7}],"2026-02-10":[9566,3,9,{"4":9566}],"2026-02-11":[0,1,1,{"4":0}],"2026-02-23":[0,1,29,{"4":0}],"2026-02-26":[5474.4,3,18,{"4":5474.4}],"2026-02-27":[17272.3,3,11,{"4":17272.3}],"2026-02-28":[53952.8,5,83,{"4":53952.8}],"2026-03-02":[17263.4,2,10,{"4":17263.4}],"2026-03-03":[12095.1,2,46,{"4":12095.1}],"2026-03-04":[21724.8,6,65,{"4":21724.8}],"2026-03-05":[58519.7,8,66,{"4":58519.7}],"2026-03-06":[8170.3,7,49,{"4":8170.3}],"2026-03-07":[52214.9,8,111,{"4":52214.9}],"2026-03-08":[2675.1,1,8,{"4":2675.1}],"2026-03-09":[10862.1,5,42,{"4":10862.1}],"2026-03-10":[33717,3,69,{"4":33717}],"2026-03-11":[15983,3,14,{"4":15983}],"2026-03-12":[3010.1,1,3,{"4":3010.1}],"2026-03-13":[14490.3,2,51,{"4":14490.3}],"2026-03-14":[6017.5,5,51,{"4":6017.5}],"2026-03-15":[14645.2,1,43,{"4":14645.2}],"2026-03-16":[28283,5,237,{"4":28283}],"2026-03-17":[2183.9,3,14,{"4":2183.9}],"2026-03-18":[3348.4,5,39,{"4":3348.4}],"2026-03-19":[18542.3,3,31,{"4":18542.3}],"2026-03-20":[10579.3,4,64,{"4":10579.3}],"2026-03-21":[785.4,2,11,{"4":785.4}],"2026-03-22":[3872.7,1,8,{"4":3872.7}],"2026-03-23":[27.4,1,6,{"4":27.4}],"2026-03-24":[12573.8,2,6,{"4":12573.8}],"2026-03-25":[3384.6,3,6,{"4":3384.6}],"2026-03-26":[8496.7,4,31,{"4":8496.7}],"2026-03-27":[7538.4,3,32,{"4":7538.4}],"2026-03-28":[8927.4,3,4,{"4":8927.4}],"2026-03-29":[1810.8,1,2,{"4":1810.8}],"2026-03-30":[7000,2,3,{"4":7000}],"2026-03-31":[482,1,1,{"4":482}],"2026-04-01":[13438.7,1,2,{"4":13438.7}],"2026-04-02":[3885.5,2,2,{"4":3885.5}],"2026-04-03":[4211,2,5,{"4":4211}],"2026-04-04":[130.8,1,6,{"4":130.8}],"2026-04-06":[6440.5,3,34,{"4":6440.5}],"2026-04-07":[330.8,1,2,{"4":330.8}],"2026-04-08":[13281.5,2,9,{"4":13281.5}],"2026-04-09":[16509.8,5,115,{"4":16509.8}],"2026-04-10":[6030,1,1,{"4":6030}],"2026-04-11":[596.3,2,20,{"4":596.3}],"2026-04-13":[9342.1,1,63,{"4":9342.1}],"2026-04-14":[8310.1,1,13,{"4":8310.1}],"2026-04-15":[13647.3,1,4,{"4":13647.3}],"2026-04-17":[4776.3,3,12,{"4":3195,"5":1581.3}],"2026-04-19":[2127.6,1,2,{"4":2127.6}],"2026-04-18":[220,2,4,{"4":220}],"2026-04-20":[78.5,1,19,{"4":78.5}],"2026-04-21":[38.8,1,2,{"4":38.8}],"2026-04-22":[46629,2,2,{"4":46629}],"2026-04-23":[6405,1,1,{"4":6405}],"2026-04-25":[1453.6,1,5,{"4":1453.6}],"2026-04-27":[56081.1,5,10,{"4":56081.1}],"2026-04-28":[6167.9,1,6,{"5":6167.9}],"2026-04-29":[25503.4,2,2,{"4":25503.4}],"2026-05-02":[2067.3,1,2,{"4":2067.3}],"2026-05-04":[7482,2,7,{"4":7482}],"2026-05-05":[16956,1,1,{"4":16956}],"2026-05-06":[36111.8,3,28,{"4":35832.8,"5":279}],"2026-05-07":[30773.2,2,17,{"4":30773.2}],"2026-05-08":[7045.5,2,6,{"4":7045.5}],"2026-05-09":[47708.3,5,54,{"4":47708.3}],"2026-05-11":[56763.3,4,17,{"4":56763.3}],"2026-05-12":[8895,1,2,{"4":8895}],"2026-05-13":[49581,6,49,{"4":49581}],"2026-05-14":[22555,2,2,{"4":22555}],"2026-05-15":[12875.2,2,32,{"4":12875.2}],"2026-05-16":[241.2,1,2,{"4":241.2}],"2026-05-17":[4677,1,1,{"4":4677}],"2026-05-18":[18577.9,3,51,{"4":18577.9}],"2026-05-19":[9749.6,2,6,{"4":9749.6}],"2026-05-20":[10615.6,1,2,{"4":10615.6}],"2026-05-21":[1722.5,1,8,{"4":1722.5}],"2026-05-22":[540,1,1,{"4":540}],"2026-05-23":[17429.7,3,37,{"4":17429.7}],"2026-05-25":[11238.5,4,16,{"4":11238.5}],"2026-05-26":[35435,2,2,{"4":35435}],"2026-05-27":[33051.1,7,29,{"4":33051.1}],"2026-05-28":[1465,2,3,{"4":1465}],"2026-05-29":[11056.2,1,2,{"4":11056.2}],"2026-05-30":[19673.1,2,8,{"4":19673.1}],"2026-06-01":[21234,2,5,{"4":21234}],"2026-06-02":[15258.7,1,15,{"4":15258.7}],"2026-06-03":[46266.3,3,10,{"4":46266.3}],"2026-06-04":[31.7,1,1,{"4":31.7}],"2026-06-05":[49857.6,3,14,{"4":49857.6}],"2026-06-06":[14130,1,1,{"4":14130}],"2026-06-07":[247.7,1,7,{"4":247.7}],"2026-06-08":[29173,2,21,{"4":29173}],"2026-06-09":[21089.4,1,1,{"4":21089.4}],"2026-06-10":[28221.1,3,12,{"4":27466.7,"5":754.5}],"2026-06-13":[29955.6,1,1,{"4":29955.6}],"2026-06-14":[0,1,1,{"4":0}],"2026-06-15":[9150,2,2,{"4":0,"5":9150}],"2026-06-16":[16101.4,1,20,{"4":16101.4}],"2026-06-17":[238.5,3,10,{"4":238.5}],"2026-06-19":[30483.7,4,5,{"4":30483.7}],"2026-06-20":[19083.8,3,14,{"4":19083.8}],"2026-06-21":[96939.5,2,2,{"4":96939.5}],"2026-06-22":[58510.5,3,19,{"4":58510.5}],"2026-06-23":[8396.4,2,16,{"4":8396.4}],"2026-06-24":[68417.6,3,4,{"4":68417.6}],"2026-06-25":[28218.5,4,50,{"4":28218.5}],"2026-06-26":[26365.2,3,11,{"4":26365.2}],"2026-06-27":[68487.7,2,4,{"4":68487.7}],"2026-06-28":[21066.2,2,7,{"4":11001.2,"5":10065}],"2026-06-29":[26949.5,3,6,{"4":26949.5}],"2026-06-30":[35550.6,8,29,{"4":35550.6}],"2026-07-01":[41406,5,21,{"4":41406}],"2026-07-02":[1189.5,2,9,{"4":1189.5}],"2026-07-06":[9677.3,2,26,{"4":9677.3}],"2026-07-03":[25605.2,1,50,{"4":25605.2}],"2026-07-04":[9891,1,1,{"4":9891}],"2026-07-07":[7459.6,4,9,{"4":7459.6}],"2026-07-09":[9124.2,1,7,{"4":9124.2}],"2026-07-08":[14702.5,5,31,{"4":14702.5}],"2026-07-10":[28474.7,2,4,{"4":28474.7}],"2026-07-11":[1857.8,4,16,{"4":1857.8}],"2026-07-13":[21036.7,3,5,{"4":21036.7}],"2026-07-14":[51054.2,2,3,{"4":51054.2}],"2026-07-15":[20816,1,1,{"4":20816}],"2026-07-16":[27017,2,2,{"4":27017}],"2026-07-17":[20816,1,1,{"4":20816}],"2026-07-19":[165,1,2,{"5":165}],"2026-07-21":[3060,1,1,{"4":3060}],"2026-07-22":[19799.3,3,12,{"4":19799.3}],"2026-07-23":[4877.8,1,1,{"4":4877.8}],"2026-07-24":[5900.4,1,4,{"4":5900.4}],"2026-07-25":[55215.9,5,20,{"4":55215.9}],"2026-07-26":[18619.4,2,2,{"4":18619.4}],"2026-07-27":[11840.7,3,94,{"4":11840.7}],"2026-07-28":[1045.9,3,14,{"4":1045.9}],"2026-07-29":[3374.5,2,15,{"4":3374.5}],"2026-07-30":[8792.9,2,4,{"4":8792.9}],"2026-08-01":[9658.6,1,56,{"4":9658.6}],"2026-08-02":[2675.1,1,8,{"4":2675.1}],"2026-08-03":[16885.9,2,2,{"4":16885.9}],"2026-08-08":[16714.6,3,57,{"4":16714.6}],"2026-08-10":[329.1,1,3,{"4":329.1}],"2026-08-11":[14388.8,3,11,{"4":14388.8}],"2026-08-12":[10723.7,4,9,{"4":10723.7}],"2026-08-13":[2543.4,1,1,{"4":2543.4}],"2026-08-15":[6923.7,1,2,{"4":6923.7}],"2026-08-17":[23314.5,1,1,{"4":23314.5}],"2026-08-18":[1748.8,2,3,{"4":1748.8}],"2026-08-19":[11304,1,1,{"4":11304}],"2026-08-20":[12756.2,2,37,{"4":12756.2}],"2026-08-22":[44891.7,3,14,{"4":44891.7}],"2026-08-23":[28400.9,1,3,{"4":28400.9}],"2026-08-24":[47089.9,5,15,{"4":47089.9}],"2026-08-25":[29704.9,1,1,{"4":29704.9}],"2026-08-26":[26847,1,2,{"4":26847}],"2026-08-27":[28397.3,3,5,{"4":28397.3}],"2026-08-28":[11747,3,4,{"4":11747}],"2026-08-29":[41940,3,5,{"4":41940}],"2026-09-01":[787,2,41,{"4":787}],"2026-09-03":[649.1,2,12,{"4":649.1}],"2026-09-04":[55389.6,2,3,{"4":55389.6}],"2026-09-07":[9891,1,1,{"4":9891}],"2026-09-09":[15.5,1,2,{"4":15.5}],"2026-09-10":[5633.3,3,4,{"4":5633.3}],"2026-09-11":[36176.7,2,3,{"4":36176.7}],"2026-09-12":[36176.7,2,2,{"4":36176.7}],"2026-09-13":[5986.1,2,6,{"4":5986.1}],"2026-09-14":[3145.5,1,5,{"4":3145.5}],"2026-09-16":[2756,1,8,{"4":2756}],"2026-09-17":[45394,4,5,{"4":45394}],"2026-09-19":[935.8,2,38,{"4":935.8}],"2026-09-21":[670,1,12,{"4":670}],"2026-09-22":[2798.5,1,15,{"4":2798.5}],"2026-09-23":[145,1,1,{"4":145}],"2026-09-24":[200,1,1,{"4":200}],"2026-09-26":[34104.6,3,66,{"4":34104.6}],"2026-09-27":[5350.2,1,16,{"4":5350.2}],"2026-09-28":[8100.9,2,41,{"4":8100.9}],"2026-09-29":[3342.9,3,11,{"4":3342.9}],"2026-10-01":[45185,3,162,{"4":45185}],"2026-10-02":[15677.2,1,10,{"4":15677.2}],"2026-10-03":[2169,1,19,{"4":2169}],"2026-10-06":[9096.2,2,10,{"4":8838.8,"6":257.4}],"2026-10-05":[29345.8,2,36,{"4":29345.8}],"2026-10-07":[11058.5,1,8,{"4":11058.5}],"2026-10-08":[482.4,2,2,{"4":482.4}],"2026-10-09":[10813.7,1,5,{"4":10813.7}],"2026-10-10":[1423.4,3,77,{"4":1423.4}],"2026-10-13":[124.9,2,2,{"4":124.9}],"2026-10-14":[35414.4,3,4,{"4":35414.4}],"2026-10-15":[4795.8,3,14,{"4":4795.8}],"2026-10-18":[11422.4,3,21,{"4":11422.4}],"2026-10-16":[10144.6,1,4,{"4":10144.6}],"2026-10-17":[35954.2,2,5,{"4":35954.2}],"2026-10-20":[13,1,1,{"4":13}],"2026-10-21":[888,1,5,{"4":888}],"2026-10-22":[9191.2,1,89,{"4":9191.2}],"2026-10-23":[4426.5,1,39,{"4":4426.5}],"2026-10-24":[31757.7,2,11,{"4":31757.7}],"2026-10-26":[10937.9,2,56,{"4":10937.9}],"2026-10-27":[190,1,1,{"4":190}],"2026-10-28":[687.5,1,34,{"4":687.5}],"2026-10-31":[8169.6,2,31,{"4":8169.6}],"2026-11-02":[2881.4,1,1,{"4":2881.4}],"2026-11-03":[2675.1,1,8,{"4":2675.1}],"2026-11-04":[5350.2,1,16,{"4":5350.2}],"2026-11-05":[11463.8,3,41,{"4":11463.8}],"2026-11-06":[2227.2,1,23,{"4":2227.2}],"2026-11-07":[74,1,1,{"4":74}],"2026-11-09":[8375.6,5,31,{"4":8375.6}],"2026-11-11":[8496.1,2,21,{"4":8496.1}],"2026-11-13":[1234.3,2,12,{"4":1234.3}],"2026-11-18":[1563.6,2,9,{"4":1563.6}],"2026-11-20":[1445,1,2,{"4":1445}],"2026-11-21":[85.7,1,1,{"4":85.7}],"2026-11-22":[150,1,1,{"4":150}],"2026-11-26":[9905.6,1,1,{"4":9905.6}],"2026-11-28":[13727.2,5,26,{"4":13727.2}],"2026-11-30":[1872,1,1,{"4":1872}],"2026-12-03":[1598.2,1,8,{"4":1598.2}],"2026-12-01":[2265,2,26,{"4":2265}],"2026-12-04":[1285,1,7,{"4":1285}],"2026-12-07":[15763.8,1,36,{"4":15763.8}],"2026-12-05":[891.2,1,3,{"4":891.2}],"2026-12-06":[17769.5,1,7,{"4":17769.5}],"2026-12-08":[785.4,1,1,{"4":785.4}]},"mon":{"2026-01":[561216.3,106,1181],"2026-02":[225477.1,39,485],"2026-03":[389224.7,97,1123],"2026-04":[245635.6,43,341],"2026-05":[474286,62,385],"2026-06":[769424.3,65,288],"2026-07":[422819.5,60,355],"2026-08":[388985,43,240],"2026-09":[257648.6,38,293],"2026-10":[289368.9,42,646],"2026-11":[71526.7,29,195],"2026-12":[40358.2,8,88]},"yr":{"2026":[4135970.9,632,5620]},"ct":{"2026-01":{"TCTN.D3.25.026":1233.7,"XKNN. D0.25.060":11897.7,"10725-002":17214.7,"TCTN.D2.24.022":49614.8,"10725-003":38415.1,"10625-030":175910.6,"1072\n5-003":52973.9,"A05A25LAN02-03-012":835.1,"11925-007":24044.5,"12725-005":6251.5,"10625-036":46808.5,"10626-003":28,"10625-034":3844,"10925-007":22337.1,"10725-016":6066,"TCTN.3DMT.24.005":610.5,"10725-012":7801.8,"A01A24BCH02-03-009_A01":1438,"10624-015":645.7,"10725-105":54169.9,"10825-048":20366.2,"10625-035":2903.6,"TCTN.DNS.26.004":1022.3,"10625-031":7955.1,"10725-007":6828},"2026-02":{"10625-036":43923.3,"10825-048":51310.6,"TCTN.D2.24.022":1485,"10725-007":35082,"10624-015":214.2,"10625-031":27091.2,"TCTN.DNS.26.004":393.2,"10725-002":173.8,"10625-030":41763.4,"10725-003":24040.5},"2026-03":{"10625-030":63364.6,"10625-036":126554.4,"10725-002":1887.9,"10625-031":26021.6,"10725-007":23025.1,"10725-003":31218.8,"11925-007":538.3,"10825-048":59063,"10625-030 DGRP":495,"A01A24BCH02-03-009_A01":492,"10725-002 DGRP":2217.4,"10624-015":9729.6,"10725-001":5350.2,"":5860,"10625-049":19650.8,"10725-007 DGRP":571,"A04A25BCH01-04-016":12670,"TCTN.3DMT.24.005":515},"2026-04":{"10625-030":55179.5,"10725-007 DGRP":285.5,"CTNB.DVT.26.00":3600,"10725-003":20565.3,"11925-007":3648.5,"10625-049":721.2,"10626-033":330.8,"10725-001":119715,"A01A24BCH02-03-009_A01":139.6,"":7200,"10725-002":74.4,"10625-031":8379.5,"11725-093":13647.3,"10725-008":3034.9,"A04A25BCH01-04-016":2127.6,"0625-049":2025,"A04A24LAN02-03-004_A04":220,"10726-053":78.5,"10725-001 DGRP":4662.9},"2026-05":{"10725-003":57693.6,"10625-030":65714.2,"10725-001":137763.1,"10626-048":132793.6,"D0.21.058":1248.1,"10725-008":723,"10625-031":3663.1,"10624-015":1360,"10626-008":41515.9,"10725-011":9749.6,"TCTN.3DMT.24.005":540,"10726-039":6466.7,"10626-022":180,"A04A25BCH01-04-016":14240,"10726-015":280,"10725-002":95,"11725-093":260},"2026-06":{"10625-030":64420.1,"10725-001":120119.3,"10625-049":31.7,"10725-003":68136.8,"10626-048":80508.7,"":247.7,"10626-008":322561.2,"A04A25BCH01-04-016":3180,"10625-031":18001.4,"10726-053":30,"10726-080":470.3,"10725-092":68954.4,"TCTN.D2.24.022":5796.5,"10626-010":16523.4,"10725-011":102.5,"TCTN.3DMT.24.005":200,"10725-009":140.2},"2026-07":{"0":490.7,"10725-092":133811.1,"10725-003":5959.3,"TCTN.D2.24.022":3480,"10626-008":76994.1,"10625-030":17832,"10726-053":25,"10726-080":335,"10625-031":1350.5,"10626-051":1995.8,"10725-011":104809.8,"A04A25BCH01-04-016":3060,"11725-093":9102.2,"10725-007":42821.4,"10725-009":9755.5,"10726-091":52.1,"10725-001":10945.1},"2026-08":{"10625-030":16189.9,"10725-001":3460.5,"10725-007":26506.3,"10626-051":114074,"10725-011":785.4,"10626-107":329.1,"10625-031":4784.6,"DỰ ÁN NỘI BỘ NHÀ MÁY BÌNH CHÁNH":13052.7,"10D00-003.11":262,"10725-092":155995.2,"10626-010":4436.2,"10624-015":13160,"10726-054":364.2,"10725-003":40,"TCTN.D2.24.022":5496,"10626-025":29704.9,"10726-046":119.9,"10726-141":176,"10725-018":48},"2026-09":{"10725-002":657.4,"10626-051":6437.4,"10725-008":13.1,"10725-092":212481.5,"10725-007":32225.3,"10625-069":207,"TCTN.D2.24.022":680,"10626-025":146.8,"10626-010":2756,"10726-118":18,"10726-104":10.2,"12726-100":670,"TCTN.3DMT.24.005":145,"11726-139":1200.9},"2026-10":{"10626-051":23276.9,"10725-012":171390.3,"10725-018":276.6,"11726-139":3588.3,"10725-011":477.6,"10726-040":720.5,"":210.3,"10625-030":120.1,"10726-065":84780,"10D00-003":0,"10725-007":472.8,"A05A25LAN02-03-002":2277,"10726-041":13,"10726-046":888,"TCTN.3DMT.24.005":190,"10726-039":687.5},"2026-11":{"10725-092":16669.5,"10725-012":14109.6,"10626-076":4218.2,"10726-118":116.9,"10726-046":9946.1,"10726-041":263.6,"10625-030":898.9,"13626-002":13124.8,"10725-007":401.4,"10726-066":9905.6,"11D00-004.44 D2":1872},"2026-12":{"13626-002":1598.2,"10626-076":3043.6,"10726-041":112.6,"11D26-024 D2 MỞ RỘNG XƯỞNG LA4_DIII":1285,"10726-046":15763.8,"11726-126":17769.5,"10725-007":785.4}},"und":[2,1797],"lenh":[4137767.9,4137767.9],"recent":[["AH26/12-101","2026-12-08","DGRP BISON-SDM ATO AND TED",785.4,1],["AH26/12-060","2026-12-07","DG XK WOLF SUMMIT PRJ DUCTING SDM+TED",15763.8,36],["AH26/12-078","2026-12-06","D2 XK TOSHIMA C",17769.5,7],["AH26/12-071","2026-12-05","DG TN SÂN BAY PHÚ QUỐC CẦU ỐNG CỐ ĐỊNH",891.2,3],["AH26/12-056","2026-12-04","DỰ ÁN NỘI BỘ NHÀ MÁY LONG AN",1285,7],["AH26/12-037","2026-12-03","NS TN CAO TỐC VIN",1598.2,8],["AH26/12-011","2026-12-01","DG XK 4 SETS RUBBER TIRED GANTRY CRANES",112.6,10],["AH26/12-006","2026-12-01","DG TN SÂN BAY PHÚ QUỐC CẦU ỐNG CỐ ĐỊNH",2152.4,16]],"ct30":["10726-046","10626-076","10725-007","10726-066","13626-002","11D00-004.44 D2","10726-041","11D26-024 D2 MỞ RỘNG XƯỞNG LA4_DIII","11726-126"],"ct30p":["A05A25LAN02-03-002","10725-012","10726-065","10626-051","11726-139","10726-041","10726-046","TCTN.3DMT.24.005","10726-039","10725-018","10725-092","10626-076","10726-118","10625-030","13626-002"]},"GCN":{"day":{"2026-01-02":[13578.9,1,27,{"7":13578.9}],"2026-01-03":[15529.1,3,27,{"7":15529.1}],"2026-01-05":[21742.5,4,152,{"7":21742.5}],"2026-01-06":[23823.9,4,207,{"7":23823.9}],"2026-01-07":[16987.9,3,41,{"7":16987.9}],"2026-01-08":[36011.7,5,177,{"7":36011.7}],"2026-01-09":[10425.9,3,8,{"7":10425.9}],"2026-01-10":[29023.6,2,64,{"7":29023.6}],"2026-01-11":[11038.4,2,44,{"7":11038.4}],"2026-01-12":[27409.7,4,38,{"7":27409.7}],"2026-01-13":[14826.4,2,41,{"7":14826.4}],"2026-01-14":[43048.5,3,57,{"7":43048.5}],"2026-01-15":[8236,3,134,{"7":8236}],"2026-01-16":[6899.4,1,12,{"7":6899.4}],"2026-01-17":[48214.8,5,158,{"7":48214.8}],"2026-01-19":[13845,1,5,{"7":13845}],"2026-01-20":[25153.7,4,181,{"7":25153.7}],"2026-01-22":[53474.8,5,73,{"7":53474.8}],"2026-01-21":[32317.6,4,80,{"7":32317.6}],"2026-01-23":[33070.3,3,35,{"7":33070.3}],"2026-01-24":[41060.6,4,34,{"7":41060.6}],"2026-01-25":[10452.3,2,90,{"7":10452.3}],"2026-01-26":[27180.7,4,146,{"7":27180.7}],"2026-01-27":[37155.2,5,156,{"7":37155.2}],"2026-01-28":[41868.3,5,62,{"7":41868.3}],"2026-01-29":[35960.5,6,84,{"7":35960.5}],"2026-01-30":[44628,4,78,{"7":44628}],"2026-01-31":[10792.1,2,159,{"7":10792.1}],"2026-02-01":[36186.8,2,36,{"7":36186.8}],"2026-02-02":[23695.9,4,246,{"7":23695.9}],"2026-02-03":[23292.1,3,44,{"7":23292.1}],"2026-02-04":[49750.8,4,24,{"7":49750.8}],"2026-02-07":[48427.3,6,79,{"7":48427.3}],"2026-02-05":[66068.5,8,146,{"7":66068.5}],"2026-02-06":[26790.6,3,153,{"7":26790.6}],"2026-02-08":[10.7,1,6,{"7":10.7}],"2026-02-09":[25385,4,150,{"7":25385}],"2026-02-10":[42131.3,8,147,{"7":42131.3}],"2026-02-11":[4648.4,2,29,{"7":4648.4}],"2026-02-12":[36396.5,4,117,{"7":36396.5}],"2026-02-13":[41621.3,2,4,{"7":41621.3}],"2026-02-23":[21426.4,2,53,{"7":21426.4}],"2026-02-24":[7766.9,1,19,{"7":7766.9}],"2026-02-26":[42759.3,3,19,{"7":42759.3}],"2026-02-27":[20322.9,2,13,{"7":20322.9}],"2026-02-28":[19958.8,1,2,{"7":19958.8}],"2026-03-01":[8514.9,2,26,{"7":8514.9}],"2026-03-02":[45752,5,122,{"7":45752}],"2026-03-03":[115297.2,7,117,{"7":115297.2}],"2026-03-04":[27896.7,3,107,{"7":27896.7}],"2026-03-05":[20843.3,3,509,{"7":20843.3}],"2026-03-06":[32427,3,87,{"7":32427}],"2026-03-07":[34091.2,3,111,{"7":34091.2}],"2026-03-08":[11354.4,1,30,{"7":11354.4}],"2026-03-09":[38210.2,7,433,{"7":38210.2}],"2026-03-10":[33880,6,382,{"7":33880}],"2026-03-11":[15480.4,1,47,{"7":15480.4}],"2026-03-12":[36873.2,3,12,{"7":36873.2}],"2026-03-13":[48695.1,6,57,{"7":48695.1}],"2026-03-16":[39427.7,6,364,{"7":39427.7}],"2026-03-14":[43463.5,7,155,{"7":43463.5}],"2026-03-15":[39828.9,2,15,{"7":39828.9}],"2026-03-17":[9713.1,2,41,{"7":9713.1}],"2026-03-18":[19744.7,4,138,{"7":19744.7}],"2026-03-19":[46627.9,5,67,{"7":46627.9}],"2026-03-20":[59566.7,7,132,{"7":59566.7}],"2026-03-21":[27192.8,2,51,{"7":27192.8}],"2026-03-23":[20732.6,2,14,{"7":20732.6}],"2026-03-24":[16106.6,3,26,{"7":16106.6}],"2026-03-25":[30941,5,62,{"7":30941}],"2026-03-26":[21331.5,4,111,{"7":21331.5}],"2026-03-27":[1444,1,3,{"7":1444}],"2026-03-28":[14890.5,2,271,{"7":14890.5}],"2026-03-29":[17568.6,2,19,{"7":17568.6}],"2026-03-30":[40957.6,3,81,{"7":40957.6}],"2026-03-31":[48521.4,5,190,{"7":48521.4}],"2026-04-01":[73121,6,159,{"7":73121}],"2026-04-02":[15940,2,207,{"7":15940}],"2026-04-03":[18070.4,2,88,{"7":18070.4}],"2026-04-04":[25795.9,4,25,{"7":25795.9}],"2026-04-05":[34527.5,2,51,{"7":34527.5}],"2026-04-06":[18481.3,4,163,{"7":18481.3}],"2026-04-07":[29326.3,4,105,{"7":29326.3}],"2026-04-08":[23080.2,3,85,{"7":23080.2}],"2026-04-09":[25479,3,101,{"7":25479}],"2026-04-10":[51585.4,4,36,{"7":51585.4}],"2026-04-11":[36840.3,3,167,{"7":36840.3}],"2026-04-13":[32124.2,6,177,{"7":32124.2}],"2026-04-14":[46546.3,5,236,{"7":46546.3}],"2026-04-15":[11363.6,1,9,{"7":11363.6}],"2026-04-16":[23489.1,2,50,{"7":23489.1}],"2026-04-17":[32942.8,4,44,{"7":32942.8}],"2026-04-18":[43145.2,5,116,{"7":43145.2}],"2026-04-20":[32318.6,6,49,{"7":32318.6}],"2026-04-21":[41946.3,4,112,{"7":41946.3}],"2026-04-22":[15483.5,4,124,{"7":15483.5}],"2026-04-23":[12219.2,4,58,{"1":100,"7":12119.2}],"2026-04-24":[42890.3,5,143,{"7":42890.3}],"2026-04-25":[20937.5,2,112,{"7":20937.5}],"2026-04-27":[43890.5,6,105,{"7":43890.5}],"2026-04-28":[27632.4,5,84,{"7":27632.4}],"2026-04-29":[26248.1,3,72,{"7":26248.1}],"2026-04-30":[27418.8,4,77,{"7":27418.8}],"2026-05-02":[12549.3,3,192,{"7":12549.3}],"2026-05-04":[21284.7,3,38,{"7":21284.7}],"2026-05-05":[20244.3,2,80,{"7":20244.3}],"2026-05-06":[20209.9,4,42,{"7":20209.9}],"2026-05-07":[18868,3,42,{"7":18868}],"2026-05-08":[13881.5,3,79,{"7":13881.5}],"2026-05-09":[13105.7,2,76,{"7":13105.7}],"2026-05-11":[18278.7,2,36,{"7":18278.7}],"2026-05-12":[26911.1,4,209,{"7":26911.1}],"2026-05-13":[31925.7,5,112,{"7":31925.7}],"2026-05-14":[22666.9,3,44,{"7":22666.9}],"2026-05-15":[25509.2,4,107,{"7":25509.2}],"2026-05-17":[20210.1,2,43,{"7":20210.1}],"2026-05-18":[17506.4,2,22,{"7":17506.4}],"2026-05-19":[47657.4,5,78,{"7":47657.4}],"2026-05-20":[18711.8,2,18,{"7":18711.8}],"2026-05-21":[9556.7,1,11,{"7":9556.7}],"2026-05-22":[42707.2,4,117,{"7":42707.2}],"2026-05-23":[13932.3,3,148,{"7":13932.3}],"2026-05-25":[60318.2,6,136,{"7":60318.2}],"2026-05-26":[41177.7,3,90,{"7":41177.7}],"2026-05-27":[38408.3,5,77,{"7":38408.3}],"2026-05-28":[49930.6,5,187,{"7":49930.6}],"2026-05-29":[36656.7,3,47,{"7":36656.7}],"2026-05-30":[6221.4,2,13,{"7":6221.4}],"2026-06-01":[34768.3,5,202,{"7":34768.3}],"2026-06-02":[17359.6,6,691,{"7":17359.6}],"2026-06-03":[41399.2,6,107,{"7":41399.2}],"2026-06-04":[43742.7,6,132,{"7":43742.7}],"2026-06-05":[19253.4,3,128,{"7":19253.4}],"2026-06-06":[53897.5,5,145,{"7":53897.5}],"2026-06-07":[6964.8,2,44,{"7":6942.3,"8":22.5}],"2026-06-08":[38003.6,4,59,{"7":38003.6}],"2026-06-09":[32775.1,4,51,{"7":32775.1}],"2026-06-10":[26972.8,4,99,{"7":26972.8}],"2026-06-11":[22420.9,3,35,{"7":22420.9}],"2026-06-12":[15982.5,2,37,{"7":15982.5}],"2026-06-13":[72259.1,9,221,{"7":72259.1}],"2026-06-15":[28016.9,3,98,{"7":28016.9}],"2026-06-17":[51114.2,5,52,{"7":51114.2}],"2026-06-18":[40973.8,6,81,{"7":40973.8}],"2026-06-19":[52406.7,7,106,{"7":52406.7}],"2026-06-20":[42327.2,5,112,{"7":42327.2}],"2026-06-21":[12978.1,2,416,{"7":12978.1}],"2026-06-22":[58480.7,6,172,{"7":58480.7}],"2026-06-23":[52841.9,5,114,{"7":52841.9}],"2026-06-24":[29245.1,5,193,{"7":29245.1}],"2026-06-25":[52962.3,7,204,{"7":52962.3}],"2026-06-26":[18432.9,4,99,{"7":18432.9}],"2026-06-27":[31262.4,3,34,{"7":31262.4}],"2026-06-28":[11245.8,1,21,{"7":11245.8}],"2026-06-29":[36083.8,7,60,{"7":36083.8}],"2026-06-30":[25617,5,171,{"7":25617}],"2026-07-01":[54908.8,7,86,{"7":54908.8}],"2026-07-02":[67506.5,9,329,{"7":67506.5}],"2026-07-03":[56096.1,7,178,{"7":56096.1}],"2026-07-04":[26309.7,5,116,{"7":26309.7}],"2026-07-06":[16849.7,2,45,{"7":16849.7}],"2026-07-07":[39797.5,5,483,{"7":39797.5}],"2026-07-09":[21145.5,3,30,{"7":21145.5}],"2026-07-08":[22046.1,3,11,{"7":22046.1}],"2026-07-10":[44140,12,419,{"7":44140}],"2026-07-12":[21083.3,3,33,{"7":21083.3}],"2026-07-11":[34552.1,5,169,{"7":34552.1}],"2026-07-13":[39740.8,4,58,{"7":39740.8}],"2026-07-14":[50846.8,7,130,{"7":50846.8}],"2026-07-15":[21537.7,4,50,{"7":21537.7}],"2026-07-16":[26957.4,5,293,{"7":26957.4}],"2026-07-17":[34143.4,5,60,{"7":34143.4}],"2026-07-18":[7197.8,1,106,{"7":7197.8}],"2026-07-19":[33857.5,4,78,{"7":33857.5}],"2026-07-20":[13399.6,2,73,{"7":13399.6}],"2026-07-21":[20014.5,4,411,{"7":20014.5}],"2026-07-22":[46340.5,9,885,{"7":46340.5}],"2026-07-23":[27757.2,4,136,{"7":27757.2}],"2026-07-24":[45138.3,6,299,{"7":45138.3}],"2026-07-25":[9196,2,9,{"7":9196}],"2026-07-26":[1205,1,27,{"7":1205}],"2026-07-27":[23324.6,4,159,{"7":23324.6}],"2026-07-30":[12756.3,5,129,{"7":12756.3}],"2026-07-28":[12079.6,2,7,{"7":12079.6}],"2026-07-29":[56766.5,8,301,{"7":56766.5}],"2026-07-31":[44641.2,5,146,{"7":44641.2}],"2026-08-02":[6589.8,3,43,{"7":6589.8}],"2026-08-01":[55335.1,8,271,{"7":55335.1}],"2026-08-03":[23983.2,5,239,{"7":23983.2}],"2026-08-04":[29907.3,6,226,{"7":29907.3}],"2026-08-05":[31319.2,6,53,{"7":31319.2}],"2026-08-06":[26996.1,6,749,{"7":26996.1}],"2026-08-07":[37631.4,5,62,{"7":37631.4}],"2026-08-08":[13847.6,6,164,{"7":13847.6}],"2026-08-10":[28447.5,6,89,{"7":28447.5}],"2026-08-12":[33002.4,6,72,{"7":33002.4}],"2026-08-11":[19356.4,3,61,{"7":19356.4}],"2026-08-14":[37438.7,8,275,{"7":37438.7}],"2026-08-13":[43638.9,4,133,{"7":43638.9}],"2026-08-15":[24733.4,4,36,{"7":24733.4}],"2026-08-16":[15581.3,2,4,{"7":15581.3}],"2026-08-17":[25641,6,141,{"7":25641}],"2026-08-18":[25481.5,6,234,{"7":25481.5}],"2026-08-19":[17535.7,4,49,{"7":17535.7}],"2026-08-20":[25889.6,2,67,{"7":25889.6}],"2026-08-21":[63018.5,8,260,{"7":63018.5}],"2026-08-22":[70582.1,9,315,{"7":70582.1}],"2026-08-23":[13575.8,1,15,{"7":13575.8}],"2026-08-24":[35216.8,8,389,{"7":35216.8}],"2026-08-25":[38228.4,5,160,{"7":38228.4}],"2026-08-26":[49276.2,6,278,{"7":49276.2}],"2026-08-27":[61857.3,7,345,{"7":61857.3}],"2026-08-28":[49718.1,7,295,{"7":49718.1}],"2026-08-29":[24492.3,5,62,{"7":24492.3}],"2026-08-30":[18003.7,3,42,{"7":18003.7}],"2026-08-31":[68605.4,8,1222,{"7":68605.4}],"2026-09-03":[68878.8,8,192,{"7":68878.8}],"2026-09-04":[34953,6,322,{"7":34953}],"2026-09-05":[16960.6,4,58,{"7":16960.6}],"2026-09-06":[53520.8,7,188,{"7":53520.8}],"2026-09-07":[62152.1,6,109,{"7":62152.1}],"2026-09-08":[38875.2,5,111,{"7":38875.2}],"2026-09-09":[76192.2,10,276,{"7":76192.2}],"2026-09-10":[12418.5,3,383,{"7":12418.5}],"2026-09-11":[20237.3,3,87,{"7":20237.3}],"2026-09-12":[23264.3,6,105,{"7":23264.3}],"2026-09-13":[14010.2,1,10,{"7":14010.2}],"2026-09-14":[43783.9,7,112,{"7":43783.9}],"2026-09-15":[57458.7,12,318,{"7":57458.7}],"2026-09-17":[15317.6,5,84,{"7":15317.6}],"2026-09-16":[75771.7,11,375,{"7":75771.7}],"2026-09-18":[40025.6,4,193,{"7":40025.6}],"2026-09-19":[30521.7,6,305,{"7":30521.7}],"2026-09-21":[78796.5,5,57,{"7":78796.5}],"2026-09-24":[105756.9,14,362,{"7":105756.9}],"2026-09-22":[38839.4,6,100,{"7":38839.4}],"2026-09-23":[20141,7,79,{"7":20141}],"2026-09-25":[60039.9,5,56,{"7":60039.9}],"2026-09-26":[28470.2,6,113,{"7":28470.2}],"2026-09-27":[11434.8,2,5,{"7":11434.8}],"2026-09-28":[10676.5,2,31,{"7":10676.5}],"2026-09-29":[51240.6,7,286,{"7":51240.6}],"2026-09-30":[20010.3,5,164,{"7":20010.3}],"2026-10-01":[7880.8,3,29,{"7":7880.8}],"2026-10-02":[15906.4,4,37,{"7":15906.4}],"2026-10-03":[37668.6,7,39,{"7":37668.6}],"2026-10-04":[25722.4,7,51,{"7":25722.4}],"2026-10-05":[12793.7,4,170,{"7":12793.7}],"2026-10-06":[32883.5,5,62,{"7":32883.5}],"2026-10-07":[45536.6,7,94,{"7":45536.6}],"2026-10-08":[23627.6,3,91,{"7":23627.6}],"2026-10-09":[26764,5,95,{"7":26764}],"2026-10-10":[29970.7,5,103,{"7":29970.7}],"2026-10-12":[21097,5,667,{"7":21097}],"2026-10-13":[14114.9,3,58,{"7":14114.9}],"2026-10-14":[44172.3,6,268,{"7":44172.3}],"2026-10-17":[28475.4,4,69,{"7":28475.4}],"2026-10-16":[53139.9,7,303,{"7":53139.9}],"2026-10-15":[10585.6,1,32,{"7":10585.6}],"2026-10-18":[18682.1,5,20,{"7":18682.1}],"2026-10-19":[43826.8,5,448,{"7":43826.8}],"2026-10-20":[49634.5,8,192,{"7":49634.5}],"2026-10-21":[15140.3,3,173,{"7":15140.3}],"2026-10-22":[13272.5,3,17,{"7":13272.5}],"2026-10-23":[40470.7,5,270,{"7":40470.7}],"2026-10-24":[25228.1,5,157,{"7":25228.1}],"2026-10-26":[52051.2,6,347,{"7":52051.2}],"2026-10-27":[24257.2,3,33,{"7":24257.2}],"2026-10-28":[13208.1,1,281,{"7":13208.1}],"2026-10-29":[23179.3,5,140,{"7":23179.3}],"2026-10-30":[63864.7,7,308,{"7":63864.7}],"2026-10-31":[60585.9,7,94,{"7":60585.9}],"2026-11-01":[22152.6,4,371,{"7":22152.6}],"2026-11-02":[32889.2,6,53,{"7":32889.2}],"2026-11-03":[27334.9,2,90,{"7":27334.9}],"2026-11-04":[51662.7,8,280,{"7":51662.7}],"2026-11-05":[41003,6,530,{"7":41003}],"2026-11-06":[44903.2,7,135,{"7":44903.2}],"2026-11-07":[64747.8,7,150,{"7":64747.8}],"2026-11-08":[6313.2,1,2,{"7":6313.2}],"2026-11-09":[20989,3,21,{"7":20989}],"2026-11-10":[44888.4,5,249,{"7":44888.4}],"2026-11-12":[50799.1,7,90,{"7":50799.1}],"2026-11-11":[65333.9,7,169,{"7":65333.9}],"2026-11-13":[55023.8,11,583,{"7":55023.8}],"2026-11-14":[9955.1,4,61,{"7":9955.1}],"2026-11-15":[33646.5,3,160,{"7":33646.5}],"2026-11-16":[19414.6,2,125,{"7":19414.6}],"2026-11-18":[45028.5,5,86,{"7":45028.5}],"2026-11-17":[69250.8,8,413,{"7":69250.8}],"2026-11-19":[60896.2,8,140,{"7":60896.2}],"2026-11-20":[74552.4,11,853,{"7":74552.4}],"2026-11-21":[33762.9,6,103,{"7":33762.9}],"2026-11-22":[22025.5,2,27,{"7":22025.5}],"2026-11-23":[6797.6,3,22,{"7":6797.6}],"2026-11-25":[41963.2,4,29,{"7":41963.2}],"2026-11-24":[34474.3,5,202,{"7":34474.3}],"2026-11-26":[29571.2,2,31,{"7":29571.2}],"2026-11-27":[62936.8,9,259,{"7":62936.8}],"2026-11-28":[64093.9,8,355,{"7":64093.9}],"2026-11-29":[24951.5,2,12,{"7":24951.5}],"2026-11-30":[61499.4,9,503,{"7":61499.4}],"2026-12-05":[34690.6,8,284,{"7":34690.6}],"2026-12-01":[76844.2,9,342,{"7":76844.2}],"2026-12-02":[30541,4,78,{"7":30541}],"2026-12-03":[57093.6,9,159,{"7":57093.6}],"2026-12-04":[35391.6,5,114,{"7":35391.6}],"2026-12-06":[15267.6,2,24,{"7":15267.6}],"2026-12-07":[16286.7,2,63,{"7":16286.7}],"2026-12-08":[44787.2,5,553,{"7":44787.2}],"2026-12-09":[28971.8,3,116,{"7":28971.8}],"2026-12-10":[45152.3,8,168,{"7":45152.3}]},"mon":{"2026-01":[733755.7,94,2370],"2026-02":[536639.6,60,1287],"2026-03":[967374.6,112,3780],"2026-04":[832843.7,103,2755],"2026-05":[648430,81,2044],"2026-06":[969788.4,130,3884],"2026-07":[931335.9,143,5256],"2026-08":[1014931,163,6351],"2026-09":[1109748.4,163,4481],"2026-10":[873740.5,139,4648],"2026-11":[1222861.1,165,6104],"2026-12":[385026.5,55,1901]},"yr":{"2026":[10226475.4,1408,44861]},"ct":{"2026-01":{"XKNN.D0.25.038":13578.9,"10725-008":322258.1,"10725-\n008":785.7,"10725-016":2739.9,"10725-003":369941.6,"10725-002":1373.4,"TCTN.3DMT.24.005":671,"10724-061":138.1,"TCTN.D3.25.008":341.6,"11925-021":10513,"A012412210043":447.5,"10625-028":10929.1,"10725-021":37.8},"2026-02":{"10725-003":229075.7,"10725-008":207660.9,"10725-002":515.8,"10625-028":4840.8,"10624-033":2488.3,"10625-030":10.7,"10725-016":420.5,"10625-036":91480,"10624-015":147},"2026-03":{"10725-003":561226.1,"10625-036":21736.4,"10725-002":496.5,"10825-048":184430.8,"10725-008":181262.7,"10625-028":9854.8,"10625-062":57.2,"10725-016":80,"10624-015":135.3,"10625-049":1.5,"10625-106":8093.4},"2026-04":{"10725-003":576603.8,"10725-016":33.8,"10825-048":180453.5,"10725-008":51760.8,"10625-106":5199.1,"10725-002":20.4,"10625-049":403.6,"10725-009":4348,"10624-033":2862.3,"10625-036":2600.5,"10724-003":2949.8,"10624-015":100,"10725-007":1594.5,"10626-030":3913.5},"2026-05":{"10725-003":529914,"10725-008":13288,"10626-030":64399.5,"10726-039":272,"":0,"10625-028":209.8,"10825-048":800,"10626-009":28456.8,"10625-106":64.6,"10725-009":9828.9,"10626-008":1106.7,"10624-015":89.7},"2026-06":{"10725-008":56512.6,"10725-003":663654.3,"10726-041":4158.7,"10624-015":114.9,"10725-009":216754,"10626-009":14327.3,"10626-059":13381,"10626-030":885.6},"2026-07":{"10725-009":419813.9,"10725-003":343754.7,"10626-009":2448.2,"10725-008":131418.9,"10625-106":372.7,"10624-015":876.5,"10625-031":82.7,"10725-007":1578.3,"10726-054":3316.5,"10626-030":446.6,"10626-025":1941,"10626-056":2538.2,"10725-092":13224.8,"10626-059":9245,"10726-079":277.9},"2026-08":{"10626-051":1080,"10725-008":181290.7,"10725-003":79437.2,"10725-092":130776.5,"10725-009":574146.7,"10D00-002":265.3,"10626-008":2586,"10725-011":389.3,"10726-014":17772,"10726-041":10547.7,"10626-056":7243.7,"10626-030":354.1,"10624-015":91,"10625-106":2129.3,"10725-001":40.5,"10926-122":6781},"2026-09":{"10725-092":388351.3,"10725-009":474597.7,"10725-003":58997,"10626-056":5173.6,"10725-008":164035.3,"10726-041":10278.6,"10624-015":66.7,"10626-008":1214.9,"10926-122":2290.1,"10726-039":470,"10725-143":4210.5,"10726-118":62.7},"2026-10":{"10725-012":5811.7,"10725-092":214982.2,"10726-117":27.5,"10726-041":5573.5,"10725-009":209375.1,"10725-008":86060.2,"10626-059":3731,"10626-008":1845,"10726-039":40,"10725-143":664,"10725-003":271919,"10726-014":18760,"10726-118":48.4,"10726-043":29178.2,"10626-101":12829.4,"10926-122":6520.9,"10725-011":6374.3},"2026-11":{"10725-009":361130.7,"10725-003":436904.4,"10725-008":152671.4,"10725-092":15592.2,"10726-041":9159.6,"10725-007":59.1,"10726-043":233335.6,"10725-143":4.1,"13626-002":588.1,"10626-101":982.6,"10926-122":487.9,"10625-030":1123.6,"10725-011":2072.5,"10726-171":8749.4},"2026-12":{"10725-012":23.3,"10725-008":395.9,"10725-003":116042.1,"10726-041":5124.3,"10726-043":78182.3,"10726-171":98195.5,"10725-009":87063.1}},"und":[387,427.3],"lenh":[10226902.6,10226902.6],"recent":[["AH26/12-149","2026-12-10","DGRP VIOLA - STRUCTURAL STEEL",14377.1,5],["AH26/12-148","2026-12-10","DGRP VIOLA - STRUCTURAL STEEL",47.9,2],["AH26/12-147","2026-12-10","DG XK CP2X - STRUCTURAL STEEL",10455.1,12],["AH26/12-146","2026-12-10","DGRP BISON-STRUCTURE\nSTEEL",8276,5],["AH26/12-145","2026-12-10","DGRP VIOLA - STRUCTURAL STEEL",5336.5,17],["AH26/12-144","2026-12-10","DGRP BISON-STRUCTURE\nSTEEL",6323.1,24],["AH26/12-142","2026-12-10","DGRP BISON-STRUCTURE\nSTEEL",306.6,3],["AH26/12-132","2026-12-10","DGRP VIOLA - STRUCTURAL STEEL",30.1,100]],"ct30":["10725-009","10725-008","10725-003","10726-043","10726-041","10626-101","10625-030","10725-011","10726-171","10725-012"],"ct30p":["10725-143","10725-003","10726-041","10725-009","10725-008","10725-092","10926-122","10726-043","10726-014","10725-011","10725-007","13626-002","10626-101"]}}};
+</script>
+<script>
+'use strict';
+const SO = ['XCT', 'DC', 'GCN'];
+const SO_NAME = { XCT: 'Xuất công trình', DC: 'Điều chuyển', GCN: 'Gia công ngoài' };
+const COL = { XCT: '#5b8cff', DC: '#e76624', GCN: '#00a888', OTHER: '#c4c8cf' };
+const AS = DATA.asOf, ASY = +AS.slice(0, 4);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const NF = [0, 1, 2].map(d => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const INT = new Intl.NumberFormat('vi-VN');
+const PCT = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
+// One unit everywhere: tấn. Fewer decimals as the number grows.
+const tn = kg => { const t = kg / 1000; return NF[t >= 100 ? 0 : t >= 10 ? 1 : 2].format(t); };
+const T = kg => tn(kg) + ' tấn';
+const addD = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dow = s => (new Date(s + 'T00:00:00Z').getUTCDay() + 6) % 7; // T2 = 0
+const dm = s => s.slice(8, 10) + '/' + s.slice(5, 7), dmy = s => dm(s) + '/' + s.slice(0, 4);
+const p2 = n => String(n).padStart(2, '0');
+const THU = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
+const sentence = s => { s = s.toLocaleLowerCase('vi'); return s[0].toLocaleUpperCase('vi') + s.slice(1); };
+// ▲/▼ plus the words, never colour alone. Null when there is nothing to compare with.
+const delta = (a, b) => b > 0 ? a / b - 1 : null;
+const pill = (r, extra = '') => r == null ? '<span class="pill none">—' + extra + '</span>'
+  : '<span class="pill ' + (r >= 0 ? 'up' : 'down') + '"><span aria-hidden="true">' + (r >= 0 ? '▲' : '▼') + '</span><span class="sr-only">' + (r >= 0 ? 'tăng' : 'giảm') + '</span>' + PCT.format(Math.abs(r)) + extra + '</span>';
+const chip = r => r == null ? '<span class="chip flat">Chưa có</span>' : r >= .05 ? '<span class="chip up"><span aria-hidden="true">▲</span> Tăng</span>'
+  : r <= -.05 ? '<span class="chip down"><span aria-hidden="true">▼</span> Giảm</span>' : '<span class="chip flat"><span aria-hidden="true">●</span> Ổn định</span>';
+
+const years = [...new Set(SO.flatMap(s => Object.keys(DATA.so[s].yr)))].map(Number).sort();
+const st = { so: 'ALL', nam: years.includes(ASY) ? ASY : years.at(-1), mode: 'm', sel: null, calM: null, calD: null, by: 'so', per: 'y', more: false };
+const sos = () => st.so === 'ALL' ? SO : [st.so];
+let M = {}, DAYS = []; // merged per-day data for the sổ in the filter: date -> {k, p, l}
+function merge() {
+  M = {};
+  for (const s of sos()) for (const [d, [k, p, , l]] of Object.entries(DATA.so[s].day)) {
+    const o = M[d] ||= { k: 0, p: 0, l: {} }; o.k += k; o.p += p;
+    for (const i in l) o.l[i] = (o.l[i] || 0) + l[i];
+  }
+  DAYS = Object.keys(M).sort();
+}
+const sumK = (a, b) => DAYS.reduce((t, d) => d >= a && d <= b ? t + M[d].k : t, 0);
+const sumP = (a, b) => DAYS.reduce((t, d) => d >= a && d <= b ? t + M[d].p : t, 0);
+const monK = ym => sos().reduce((t, s) => t + (DATA.so[s].mon[ym]?.[0] || 0), 0);
+const monP = ym => sos().reduce((t, s) => t + (DATA.so[s].mon[ym]?.[1] || 0), 0);
+const yrK = y => sos().reduce((t, s) => t + (DATA.so[s].yr[y]?.[0] || 0), 0);
+const yrP = y => sos().reduce((t, s) => t + (DATA.so[s].yr[y]?.[1] || 0), 0);
+const yEnd = y => y === ASY ? AS : y + '-12-31';
+
+// ---------- segmented controls ----------
+function seg(el, items, cur, on) {
+  el.innerHTML = items.map(([v, l, t]) => '<button type="button" role="radio" aria-checked="' + (v === cur) + '" tabindex="' + (v === cur ? 0 : -1) + '" data-v="' + v + '"' + (t ? ' title="' + t + '"' : '') + '>' + l + (t ? '<span class="sr-only">, ' + t + '</span>' : '') + '</button>').join('');
+  el.onclick = e => { const b = e.target.closest('button'); if (b) on(b.dataset.v); };
+  el.onkeydown = e => roving(e, el, 'button', b => on(b.dataset.v));
+}
+// Arrow keys move along a group; the group is one Tab stop.
+function roving(e, el, sel, pick, step = { ArrowLeft: -1, ArrowRight: 1 }) {
+  const d = step[e.key]; if (!d) return;
+  const all = [...el.querySelectorAll(sel)], i = all.indexOf(document.activeElement), j = i + d;
+  if (i < 0 || j < 0 || j >= all.length) return;
+  e.preventDefault(); pick(all[j], j);
+}
+
+// ---------- tooltip ----------
+const tip = $('#tip');
+function showTip(el, html, x, y) {
+  tip.innerHTML = html; tip.hidden = false;
+  if (x == null) { const r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top; }
+  const w = tip.offsetWidth; x = Math.max(w / 2 + 6, Math.min(innerWidth - w / 2 - 6, x));
+  tip.style.left = x + 'px'; tip.style.top = Math.max(tip.offsetHeight + 16, y) + 'px';
+}
+const hideTip = () => { tip.hidden = true; };
+addEventListener('keydown', e => { if (e.key === 'Escape') hideTip(); });
+
+// ---------- Khối lượng xuất ----------
+function series() {
+  const n = st.nam, end = yEnd(n);
+  if (st.mode === 'm') return Array.from({ length: 12 }, (_, i) => {
+    const ym = n + '-' + p2(i + 1), a = ym + '-01';
+    const b = new Date(Date.UTC(n, i + 1, 0)).toISOString().slice(0, 10);
+    return { lab: 'T' + (i + 1), name: 'Tháng ' + (i + 1) + '/' + n, short: 'tháng ' + (i + 1), a, b, k: monK(ym), p: monP(ym), fut: a > AS,
+      part: n === ASY && ym === AS.slice(0, 7) ? 'tính đến ' + dm(AS) : '' };
+  });
+  if (st.mode === 'y') return Array.from({ length: Math.max(ASY, years.at(-1)) - years[0] + 1 }, (_, i) => {
+    const y = years[0] + i; return { lab: String(y), name: 'Năm ' + y, short: 'năm ' + y, a: y + '-01-01', b: y + '-12-31', k: yrK(y), p: yrP(y), fut: false, part: y === ASY ? 'tính đến ' + dm(AS) : '' };
+  });
+  const mon = addD(end, -dow(end)); // 12 weeks, the last one holds `end`
+  return Array.from({ length: 12 }, (_, i) => {
+    const a = addD(mon, (i - 11) * 7), b = addD(a, 6), b2 = b > end ? end : b;
+    return { lab: dm(a), name: 'Tuần ' + dm(a) + '–' + dm(b), short: 'tuần trước', a, b, k: sumK(a, b2), p: sumP(a, b2), fut: false, part: b > end ? 'tính đến ' + dm(end) : '' };
+  });
+}
+function heroNums() {
+  const n = st.nam, end = yEnd(n);
+  if (st.mode === 'w') {
+    const a = addD(addD(end, -dow(end)), -77), pa = addD(a, -84);
+    return { cap: '12 tuần, ' + dmy(a) + ' – ' + dmy(end), now: sumK(a, end), prev: sumK(pa, addD(a, -1)), vs: 'so với 12 tuần trước đó' };
+  }
+  const a = n + '-01-01', prevEnd = (n - 1) + end.slice(4);
+  // Last year's days live in the same day table, when there are any
+  return { cap: n === ASY ? 'Từ đầu năm ' + n + ' đến ' + dmy(end) : 'Cả năm ' + n, now: sumK(a, end), prev: sumK((n - 1) + '-01-01', prevEnd),
+    vs: (n === ASY ? 'so với cùng kỳ ' : 'so với năm ') + (n - 1) };
+}
+function renderKL() {
+  const h = heroNums(), r = delta(h.now, h.prev);
+  $('#kl-cap').textContent = h.cap;
+  $('#kl-big').innerHTML = esc(tn(h.now)) + '<small>tấn</small>';
+  $('#kl-pill').innerHTML = pill(r);
+  $('#kl-vs').textContent = r == null ? h.vs + ': chưa có số liệu' : h.vs + ' (' + T(h.prev) + ')';
+  const S = series(), max = Math.max(...S.map(x => x.k)) || 1, step = nice(max / 3), top = Math.ceil(max / step) * step;
+  // Change against the bar before; a period still running is compared with the same number of days of the one before
+  S.forEach((x, i) => { const q = S[i - 1]; if (!q) return;
+    if (x.part) { const days = Math.round((Date.parse(yEnd(+x.a.slice(0, 4)) < x.b ? yEnd(+x.a.slice(0, 4)) : x.b) - Date.parse(x.a)) / 864e5), qb = addD(q.a, days);
+      x.r = delta(x.k, sumK(q.a, qb < q.b ? qb : q.b)); x.vs = 'so với cùng kỳ ' + q.short; }
+    else { x.r = delta(x.k, q.k); x.vs = 'so với ' + q.short; } });
+  if (st.sel == null || st.sel >= S.length || S[st.sel].fut) { // the current period, else the last one with exports
+    let i = S.findLastIndex(x => !x.fut); const j = S.findLastIndex(x => !x.fut && x.k > 0);
+    st.sel = S[i].k > 0 || j < 0 ? i : j;
+  }
+  $('#yaxis').innerHTML = [0, 1, 2, 3].map(i => i * step <= top ? '<div style="bottom:' + (i * step / top * 100) + '%"><span class="num">' + (i ? esc(tn(i * step)) : '0') + '</span></div>' : '').join('');
+  const bars = $('#bars');
+  bars.setAttribute('aria-label', 'Khối lượng xuất theo ' + ({ m: 'tháng', w: 'tuần', y: 'năm' })[st.mode] + ', đơn vị tấn. Mũi tên trái phải để chọn cột.');
+  bars.innerHTML = S.map((x, i) => {
+    const on = i === st.sel, hp = x.k / top * 100, r = x.r ?? null;
+    const lbl = x.name + (x.part ? ' (' + x.part + ')' : '') + ': ' + T(x.k) + ', ' + INT.format(x.p) + ' phiếu' +
+      (x.fut ? ', chưa đến' : r == null ? '' : ', ' + (r >= 0 ? 'tăng ' : 'giảm ') + PCT.format(Math.abs(r)) + ' ' + x.vs);
+    return '<div class="col"><div class="slot" style="--h:' + hp.toFixed(2) + '%">' +
+      (on && !x.fut ? pill(r) + (x.k && hp < 16 ? '<span class="val num" aria-hidden="true">' + esc(tn(x.k)) + '</span>' : '') : '') +
+      '<button type="button" role="radio" class="bar' + (x.fut ? ' future' : '') + (x.k ? '' : ' zero') + (hp < 30 ? ' short' : '') + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '"' +
+      (x.fut ? ' aria-disabled="true"' : '') + ' data-i="' + i + '" aria-label="' + esc(lbl) + '">' +
+      (on && x.k && hp >= 16 ? '<span class="val num" aria-hidden="true">' + esc(tn(x.k)) + '</span>' : '') + '</button></div>' +
+      '<span class="lab' + (on ? ' on' : '') + '" aria-hidden="true">' + esc(x.lab) + '</span></div>';
+  }).join('');
+  const pick = i => { if (S[i].fut) return; st.sel = i; renderKL(); $('#bars [data-i="' + i + '"]').focus(); };
+  bars.onclick = e => { const b = e.target.closest('.bar'); if (b) pick(+b.dataset.i); };
+  bars.onkeydown = e => roving(e, bars, '.bar:not(.future)', b => pick(+b.dataset.i));
+  bars.onmouseover = bars.onfocusin = e => { const b = e.target.closest('.bar'); if (!b) return; const x = S[b.dataset.i];
+    showTip(b, esc(x.name) + (x.part ? ' <span>' + esc(x.part) + '</span>' : '') + '<span>' + (x.fut ? 'Chưa đến' : esc(T(x.k)) + ', ' + INT.format(x.p) + ' phiếu') + '</span>' + (x.r != null && !x.fut ? '<span>' + (x.r >= 0 ? '▲ ' : '▼ ') + PCT.format(Math.abs(x.r)) + ' ' + esc(x.vs) + '</span>' : '')); };
+  bars.onmouseout = bars.onfocusout = hideTip;
+}
+function nice(v) { const e = 10 ** Math.floor(Math.log10(v || 1)), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; }
+
+// ---------- Lịch xuất kho ----------
+function renderCal() {
+  const n = st.nam;
+  if (!st.calM || +st.calM.slice(0, 4) !== n) st.calM = n === ASY ? AS.slice(0, 7) : n + '-12';
+  const ym = st.calM, [y, m] = ym.split('-').map(Number), first = ym + '-01', start = addD(first, -dow(first));
+  $('#cal-m').textContent = 'Tháng ' + m + ', ' + y;
+  $('#cal-prev').disabled = m === 1; $('#cal-next').disabled = m === 12 || ym >= AS.slice(0, 7);
+  // KL steps: quartiles of the year's export days
+  const ks = DAYS.filter(d => d.startsWith(n + '-')).map(d => M[d].k).filter(k => k > 0).sort((a, b) => a - b);
+  const q = [.25, .5, .75].map(p => ks[Math.floor(p * (ks.length - 1))] ?? 0);
+  const lvl = k => !k ? 0 : k <= q[0] ? 1 : k <= q[1] ? 2 : k <= q[2] ? 3 : 4;
+  if (!st.calD || !st.calD.startsWith(ym)) { // the latest export day of the month, else its first day
+    const ds = DAYS.filter(d => d.startsWith(ym) && d <= AS && M[d].k > 0); st.calD = ds.at(-1) || (first <= AS ? first : null);
+  }
+  $('#cal').innerHTML = Array.from({ length: 42 }, (_, i) => {
+    const d = addD(start, i);
+    if (!d.startsWith(ym)) return '<span class="day hatch" aria-hidden="true"></span>';
+    const dd = +d.slice(8), x = M[d];
+    if (d > AS) return '<span class="day hatch fut" aria-hidden="true" style="display:grid;place-items:center">' + dd + '</span>';
+    const on = d === st.calD, lb = dd + ' tháng ' + m + (d === AS ? ', hôm nay' : '') + ': ' + (x && x.k ? T(x.k) + ', ' + INT.format(x.p) + ' phiếu' : 'không xuất kho');
+    return '<button type="button" class="day s' + lvl(x?.k) + (d === AS ? ' today' : '') + '" data-d="' + d + '" aria-pressed="' + on + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(lb) + '">' + dd + '</button>';
+  }).join('');
+  const cal = $('#cal'), pick = d => { st.calD = d; renderCal(); $('#cal [data-d="' + d + '"]').focus(); };
+  cal.onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.d); };
+  cal.onkeydown = e => roving(e, cal, 'button', b => pick(b.dataset.d), { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 });
+  // The stat box: the picked day against the average export day of the year
+  const d = st.calD, x = d && M[d], avg = ks.length ? ks.reduce((a, b) => a + b, 0) / ks.length : 0;
+  $('#cal-stat').innerHTML = !d ? '<span class="l">Tháng này chưa đến.</span>' :
+    '<div><div class="l">' + THU[dow(d)] + ', ' + dmy(d) + '</div><div class="k num">' + (x && x.k ? esc(tn(x.k)) + '<small>tấn</small>' : 'Không xuất') + '</div></div>' +
+    '<div class="r">' + (x && x.k ? pill(delta(x.k, avg)) : '') + '<div class="l">' + INT.format(x?.p || 0) + ' phiếu' + (x && x.k ? ', ngày TB ' + esc(T(avg)) : '') + '</div></div>';
+}
+function calStep(n) { const [y, m] = st.calM.split('-').map(Number), m2 = m + n; if (m2 < 1 || m2 > 12) return; st.calM = y + '-' + p2(m2); st.calD = null; renderCal(); }
+
+// ---------- Tóm tắt: plain rules over the numbers, no AI ----------
+function renderSum() {
+  const n = st.nam, end = yEnd(n), kY = sumK(n + '-01-01', end), pY = yrP(n), out = [];
+  const allK = s => sumKs(s, n + '-01-01', end);
+  if (st.so === 'ALL') {
+    const top = SO.map(s => [s, allK(s)]).sort((a, b) => b[1] - a[1])[0];
+    out.push('Năm ' + n + ' đã xuất <b>' + T(kY) + '</b> qua ' + INT.format(pY) + ' phiếu. Sổ ' + SO_NAME[top[0]] + ' xuất nhiều nhất, chiếm ' + PCT.format(kY ? top[1] / kY : 0) + ' khối lượng.');
+  } else {
+    const tot = SO.reduce((a, s) => a + allK(s), 0);
+    out.push('Sổ ' + SO_NAME[st.so] + ' năm ' + n + ' đã xuất <b>' + T(kY) + '</b> qua ' + INT.format(pY) + ' phiếu, bằng ' + PCT.format(tot ? kY / tot : 0) + ' khối lượng của cả ba sổ.');
+  }
+  const ms = Array.from({ length: 12 }, (_, i) => monK(n + '-' + p2(i + 1))), best = ms.indexOf(Math.max(...ms));
+  if (ms[best] > 0) out.push('Tháng xuất nhiều nhất là tháng ' + (best + 1) + ' với <b>' + T(ms[best]) + '</b>.');
+  if (n === ASY) { // this month so far against the same days of last month
+    const [y, m] = AS.split('-').map(Number), a = AS.slice(0, 8) + '01', pm = m === 1 ? (y - 1) + '-12' : y + '-' + p2(m - 1);
+    const pEnd = pm + '-' + p2(Math.min(+AS.slice(8), new Date(Date.UTC(+pm.slice(0, 4), +pm.slice(5), 0)).getUTCDate())), now = sumK(a, AS), prev = sumK(pm + '-01', pEnd), r = delta(now, prev);
+    out.push('Từ 1 đến ' + dm(AS) + ' xuất ' + T(now) + (r == null ? '; cùng kỳ tháng trước không xuất.' : ', ' + (r >= 0 ? 'tăng ' : 'giảm ') + PCT.format(Math.abs(r)) + ' so với cùng kỳ tháng ' + +pm.slice(5) + ' (' + T(prev) + ').'));
+  }
+  const ct = {}; for (const s of sos()) for (const [ym, o] of Object.entries(DATA.so[s].ct)) if (ym.startsWith(n + '-')) for (const k in o) ct[k] = (ct[k] || 0) + o[k];
+  const topCt = Object.entries(ct).sort((a, b) => b[1] - a[1])[0];
+  if (topCt) out.push('Công trình nhận nhiều nhất: ' + (topCt[0] ? esc(DATA.ctName[topCt[0]] || '') + ' (' + esc(topCt[0]) + ')' : 'các dòng chưa có Mã CT') + ', <b>' + T(topCt[1]) + '</b>, chiếm ' + PCT.format(kY ? topCt[1] / kY : 0) + '.');
+  const und = sos().reduce((a, s) => [a[0] + DATA.so[s].und[0], a[1] + DATA.so[s].und[1]], [0, 0]);
+  if (und[0]) out.push(INT.format(und[0]) + ' dòng xuất kho chưa có Ngày XK (' + T(und[1]) + ') không được tính vào biểu đồ, lịch và tỷ trọng.');
+  $('#sum').innerHTML = out.map(s => '<p>' + s + '</p>').join('');
+
+  // Tiles: always the current month / last 30 days, whatever year is picked
+  const ym = AS.slice(0, 7), [y, m] = ym.split('-').map(Number), pm = m === 1 ? (y - 1) + '-12' : y + '-' + p2(m - 1);
+  $('#t1-l').textContent = 'Phiếu xuất tháng ' + m;
+  $('#t1-n').textContent = INT.format(monP(ym));
+  const sameDays = sumP(pm + '-01', pm + AS.slice(7));
+  $('#t1-c').innerHTML = chip(delta(sumP(ym + '-01', AS), sameDays));
+  $('#t1-s').textContent = 'so với cùng kỳ tháng ' + +pm.slice(5);
+  const set = k => new Set(sos().flatMap(s => DATA.so[s][k]).filter(Boolean));
+  const c30 = set('ct30').size, c30p = set('ct30p').size;
+  $('#t2-n').textContent = INT.format(c30);
+  $('#t2-c').innerHTML = chip(delta(c30, c30p));
+  $('#t2-s').textContent = '30 ngày qua; trước đó ' + INT.format(c30p);
+  fitSum();
+}
+function fitSum() {
+  const box = $('#sum'), ps = [...box.children], btn = $('#sum-more');
+  ps.forEach(p => { p.hidden = false; });
+  btn.hidden = false; // measure with the button in place
+  let cut = false;
+  if (!st.more) for (const p of ps) if (cut || p.offsetTop - box.offsetTop + p.offsetHeight > box.clientHeight + 1) { p.hidden = cut = true; }
+  if (!st.more && ps[0].hidden) ps[0].hidden = false; // never empty
+  btn.hidden = !st.more && !cut; btn.setAttribute('aria-expanded', st.more); btn.textContent = st.more ? 'Thu gọn' : 'Xem thêm';
+}
+addEventListener('resize', () => fitSum());
+function sumKs(s, a, b) { let t = 0; for (const [d, v] of Object.entries(DATA.so[s].day)) if (d >= a && d <= b) t += v[0]; return t; }
+
+// ---------- Tỷ trọng khối lượng ----------
+function perRange() { const end = yEnd(st.nam); return st.per === 'y' ? [st.nam + '-01-01', end] : [addD(AS, 1 - +st.per), AS]; }
+function slices() {
+  const [a, b] = perRange();
+  if (st.by === 'so') return SO.map(s => ({ key: s, name: SO_NAME[s], k: sumKs(s, a, b), col: COL[s], dim: st.so !== 'ALL' && st.so !== s }));
+  // Loại hình: each sổ's main loại hình keeps its sổ colour, the rest fold into Khác
+  const kl = {}; for (const d of DAYS) if (d >= a && d <= b) for (const i in M[d].l) kl[i] = (kl[i] || 0) + M[d].l[i];
+  const home = {}; for (const s of SO) { const t = {}; for (const v of Object.values(DATA.so[s].day)) for (const i in v[3]) t[i] = (t[i] || 0) + v[3][i];
+    const top = Object.entries(t).sort((x, y) => y[1] - x[1])[0]; if (top) home[top[0]] = s; }
+  const main = [], rest = [];
+  for (const [i, k] of Object.entries(kl).sort((x, y) => y[1] - x[1])) (home[i] ? main : rest).push({ key: 'l' + i, name: sentence(DATA.lhx[i]), k, col: COL[home[i]] });
+  if (rest.length) main.push({ key: 'other', name: 'Khác (' + rest.length + ' loại hình)', k: rest.reduce((t, r) => t + r.k, 0), col: COL.OTHER,
+    note: rest.map(r => r.name + ' ' + T(r.k)).join('; ') });
+  return main;
+}
+// One ring slice from angle a to b (radians, clockwise from 12 o'clock): a 4-unit gap each side, rounded corners.
+function sector(a, b, ro, ri) {
+  const g = 2 / ((ro + ri) / 2); a += g; b -= g;
+  const P = (r, t) => (100 + r * Math.sin(t)).toFixed(2) + ' ' + (100 - r * Math.cos(t)).toFixed(2);
+  if (b <= a) { const m = (a + b) / 2; a = m - .004; b = m + .004; } // a sliver stays visible
+  const cr = Math.max(.5, Math.min(7, (b - a) * ri / 2.2)), dO = cr / ro, dI = cr / ri, big = b - a - 2 * dO > Math.PI ? 1 : 0;
+  return 'M' + P(ro, a + dO) + 'A' + ro + ' ' + ro + ' 0 ' + big + ' 1 ' + P(ro, b - dO) + 'Q' + P(ro, b) + ' ' + P(ro - cr, b) + 'L' + P(ri + cr, b) +
+    'Q' + P(ri, b) + ' ' + P(ri, b - dI) + 'A' + ri + ' ' + ri + ' 0 ' + big + ' 0 ' + P(ri, a + dI) + 'Q' + P(ri, a) + ' ' + P(ri + cr, a) + 'L' + P(ro - cr, a) + 'Q' + P(ro, a) + ' ' + P(ro, a + dO) + 'Z';
+}
+function renderDonut() {
+  const S = slices().filter(x => x.k > 0 || st.by === 'so'), tot = S.reduce((t, x) => t + (x.dim ? 0 : x.k), 0), all = S.reduce((t, x) => t + x.k, 0);
+  const RO = 97, RI = 65, live = S.filter(x => x.k > 0);
+  let ang = 0;
+  $('#ring-svg').innerHTML = '<circle cx="100" cy="100" r="' + (RO + RI) / 2 + '" fill="none" stroke="#1c1c20" stroke-width="' + (RO - RI) + '"/>' + S.map(x => {
+    const span = all ? x.k / all * 2 * Math.PI : 0, a0 = ang; ang += span;
+    if (!span) return '';
+    const attr = ' class="seg" data-k="' + x.key + '" fill="' + x.col + '"' + (x.dim ? ' opacity=".3"' : '');
+    if (live.length === 1) return '<path' + attr + ' fill-rule="evenodd" d="M100 ' + (100 - RO) + 'a' + RO + ' ' + RO + ' 0 1 0 .01 0zM100 ' + (100 - RI) + 'a' + RI + ' ' + RI + ' 0 1 0 .01 0z"/>';
+    return '<path' + attr + ' d="' + sector(a0, a0 + span, RO, RI) + '"/>';
+  }).join('');
+  const share = x => all ? x.k / all : 0;
+  $('#ring-svg').setAttribute('aria-label', 'Tỷ trọng khối lượng ' + (st.by === 'so' ? 'theo sổ' : 'theo loại hình xuất') + ': ' + S.map(x => x.name + ' ' + PCT.format(share(x))).join(', ') + '.');
+  $('#ring-t').textContent = tn(st.by === 'so' ? tot : all);
+  $('#legend').innerHTML = S.map(x => '<button type="button" data-k="' + x.key + '" class="' + (x.dim ? 'dim' : '') + '"><i style="background:' + x.col + '"></i><span class="nm">' + esc(x.name) +
+    '</span><span class="pc num">' + PCT.format(share(x)) + '</span></button>').join('');
+  const sorted = S.slice().sort((a, b) => b.k - a.k);
+  const ins = !all ? 'Khoảng này chưa xuất kho.' : st.by === 'so'
+    ? (st.so === 'ALL' ? SO_NAME[sorted[0].key] + ' chiếm ' + PCT.format(share(sorted[0])) + ' khối lượng' + (sorted[1].k ? ', gấp ' + NF[1].format(sorted[0].k / sorted[1].k) + ' lần ' + SO_NAME[sorted[1].key] + '.' : '.')
+      : 'Sổ ' + SO_NAME[st.so] + ' chiếm ' + PCT.format(share(S.find(x => x.key === st.so))) + ' khối lượng của cả ba sổ.')
+    : sorted[0].name + ' chiếm ' + PCT.format(share(sorted[0])) + ' khối lượng' + (sorted.length > 1 ? '; ' + (sorted.length - 1) + ' nhóm còn lại cộng ' + PCT.format(1 - share(sorted[0])) + '.' : '.');
+  $('#insight').textContent = ins;
+  const by = k => S.find(x => x.key === k), ring = $('#ring');
+  const hl = (k, el, ev) => {
+    ring.classList.toggle('hl', !!k);
+    ring.querySelectorAll('.seg').forEach(c => c.classList.toggle('on', c.dataset.k === k));
+    $('#legend').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+    if (!k) return hideTip();
+    const x = by(k), html = esc(x.name) + '<span>' + esc(T(x.k)) + ' (' + PCT.format(share(x)) + ')</span>' + (x.note ? '<span>' + esc(x.note) + '</span>' : '');
+    if (ev) showTip(el, html, ev.clientX, ev.clientY - 6); else showTip(el, html);
+  };
+  ring.onmousemove = e => { const c = e.target.closest('.seg'); hl(c && c.dataset.k, c, e); };
+  ring.onmouseleave = () => hl(null);
+  const lg = $('#legend');
+  lg.onmouseover = lg.onfocusin = e => { const b = e.target.closest('button'); if (b) hl(b.dataset.k, b); };
+  lg.onmouseleave = lg.onfocusout = () => hl(null);
+}
+
+// ---------- Phiếu xuất gần đây ----------
+function renderPh() {
+  let L = 0, X = 0; for (const s of sos()) { L += DATA.so[s].lenh[0]; X += DATA.so[s].lenh[1]; }
+  const r = L ? X / L : 0, shown = r < 1 ? Math.floor(r * 1000) / 1000 : r; // never round up to 100 %
+  $('#m-v').textContent = PCT.format(shown);
+  const N = 44, f = Math.round(Math.min(1, r) * N);
+  $('#ticks').innerHTML = Array.from({ length: N }, (_, i) => '<i' + (i < f ? ' class="f"' : '') + '></i>').join('');
+  $('#ticks').setAttribute('aria-label', 'Đã xuất ' + PCT.format(shown) + ' khối lượng lệnh: ' + T(X) + ' trên ' + T(L) + '.');
+  const rows = sos().flatMap(s => DATA.so[s].recent.map(p => ({ s, px: p[0], d: p[1], ten: p[2], k: p[3], n: p[4] })))
+    .sort((a, b) => (b.d || '').localeCompare(a.d || '') || b.px.localeCompare(a.px)).slice(0, 8);
+  const ago = d => { if (!d) return 'chưa có ngày'; const n = Math.round((Date.parse(AS) - Date.parse(d)) / 864e5); return n <= 0 ? 'hôm nay' : n === 1 ? 'hôm qua' : n + ' ngày trước'; };
+  $('#plist').innerHTML = rows.length ? rows.map(p => '<li><span class="px">' + esc(p.px) + '</span><span class="sochip ' + p.s + '" title="' + SO_NAME[p.s] + '">' + p.s + '</span>' +
+    '<span class="kl num">' + esc(T(p.k)) + '</span><span class="dt">' + (p.d ? dmy(p.d) + ', ' : '') + ago(p.d) + ', ' + INT.format(p.n) + ' dòng</span>' +
+    '<span class="ct" title="' + esc(p.ten) + '">' + esc(p.ten || '(không có tên CT)') + '</span></li>').join('') : '<li><span class="dt">Chưa có phiếu nào.</span></li>';
+}
+
+// ---------- wiring ----------
+function render() { merge(); renderKL(); renderCal(); renderSum(); renderDonut(); renderPh(); }
+$("#asof").textContent = "Số liệu đến " + dmy(AS);
+function segAll() {
+  seg($('#f-so'), [['ALL', 'Tất cả'], ...SO.map(s => [s, s, SO_NAME[s]])], st.so, v => { st.so = v; st.sel = null; segAll(); render(); $('#f-so [data-v="' + v + '"]').focus(); });
+  seg($('#f-mode'), [['w', 'Tuần'], ['m', 'Tháng'], ['y', 'Năm']], st.mode, v => { st.mode = v; st.sel = null; segAll(); renderKL(); $('#f-mode [data-v="' + v + '"]').focus(); });
+  seg($('#f-by'), [['so', 'Theo sổ'], ['lhx', 'Loại hình xuất']], st.by, v => { st.by = v; segAll(); renderDonut(); $('#f-by [data-v="' + v + '"]').focus(); });
+}
+const fn = $('#f-nam'); fn.innerHTML = years.map(y => '<option' + (y === st.nam ? ' selected' : '') + '>' + y + '</option>').join('');
+fn.onchange = () => { st.nam = +fn.value; st.sel = null; st.calM = null; st.calD = null; perOpts(); render(); };
+function perOpts() {
+  const f = $('#f-per'), cur = st.nam === ASY;
+  if (!cur) st.per = 'y';
+  f.innerHTML = '<option value="y">Cả năm ' + st.nam + '</option>' + (cur ? '<option value="30">30 ngày qua</option><option value="90">90 ngày qua</option>' : '');
+  f.value = st.per;
+}
+$('#f-per').onchange = e => { st.per = e.target.value; renderDonut(); };
+$('#sum-more').onclick = () => { st.more = !st.more; renderSum(); };
+$('#cal-prev').onclick = () => calStep(-1); $('#cal-next').onclick = () => calStep(1);
+addEventListener('scroll', hideTip, true);
+segAll(); perOpts(); render();
+</script>
+</body>
+</html>
