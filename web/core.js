@@ -7,6 +7,10 @@ const SO = { XCT: 'Xuất công trình', DC: 'Điều chuyển', GCN: 'Gia công
 const LHX = { XCT: 'Xuất công trình', DC: 'Xuất điều chuyển', GCN: 'Gia công ngoài' }; // default Loại hình xuất per sổ
 const state = { loai: SO[localStorage.getItem('loai')] ? localStorage.getItem('loai') : 'XCT', tab: 'lsx', user: null, lists: {} };
 let db = null;
+// Extension points: other files register functions here at load time; app.js runs them. A hook may throw: it is logged, never breaks the app.
+//   login(session)  a user signed in (not on a token refresh)    logout()  signed out    tab(tab)  a screen was shown    loai(loai)  the sổ changed
+const HOOKS = { login: [], logout: [], tab: [], loai: [] };
+const runHooks = (name, ...args) => HOOKS[name].forEach(f => { try { f(...args); } catch (e) { console.error('hook ' + name, e && e.name, e && e.message); } });
 
 // ---------- helpers ----------
 const $ = (sel, el) => (el || document).querySelector(sel);

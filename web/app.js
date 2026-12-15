@@ -19,7 +19,9 @@ function boot() {
 }
 
 function showLogin() {
+  const was = state.user;
   state.user = null;
+  if (was) runHooks('logout');
   $('#app').hidden = true;
   $('#login').hidden = false;
   $('#login-form [name=email]').focus();
@@ -34,6 +36,7 @@ function showApp(session) {
   $('#app').hidden = false;
   if (!same) bc.stale = true; // another user: don't show the previous user's report
   setLoai(state.loai, same);
+  runHooks('login', session);
 }
 
 // ---------- UI wiring ----------
@@ -84,6 +87,7 @@ function setLoai(loai, keepRows) {
   $$('form[data-print] + .status').forEach(s => { s.textContent = ''; });
   $$('form[data-print]').forEach(f => { delete f.dataset.loai; }); // a phiếu opened from Báo cáo for another sổ
   showTab(state.tab);
+  runHooks('loai', loai);
 }
 
 const PAGE_CSS = {
@@ -100,6 +104,7 @@ function showTab(tab) {
   if (VIEWS[tab] && state.lists[tab].stale) loadList(tab);
   if (tab === 'baocao' && bc.stale) loadBc();
   fitTable();
+  runHooks('tab', tab);
 }
 
 // The screen's scroll box (a list table, the dashboard, a print preview) is sized to the window, so the page itself never scrolls.
@@ -121,6 +126,9 @@ const ICON = { // 24 x 24 line icons in currentColor
   phieu: '<path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><path d="M7 14h10v6H7z"/>',
   bangke: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9h16M4 14h16M10 9v11"/>',
   baocao: '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>',
+  quanTri: '<path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/>', // shield
+  nguoidung: '<circle cx="9" cy="8" r="3"/><path d="M3 19c.5-3.3 3-5 6-5s5.5 1.7 6 5M16 5.5a3 3 0 0 1 0 5.5M18 14.3c1.6.6 2.7 2.2 3 4.7"/>',
+  nhatky: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
   mini: '<path d="M14 6l-6 6 6 6"/>'
 };
 const MODULES = [
@@ -128,6 +136,8 @@ const MODULES = [
     { label: 'Dữ liệu', items: [{ tab: 'lsx', label: 'Lệnh SX' }, { tab: 'bg', label: 'Bàn giao' }, { tab: 'xk', label: 'Xuất kho' }] },
     { label: 'In', items: [{ tab: 'phieu', label: 'In phiếu XK' }, { tab: 'bangke', label: 'In bảng kê' }] },
     { items: [{ tab: 'baocao', label: 'Báo cáo' }] }] }, // no heading: a separator (a "Báo cáo" heading over "Báo cáo" says nothing)
+  // Admin screens: hidden until admin.js learns the caller's role (it un-hides [data-roles] entries the role is in)
+  { id: 'quanTri', label: 'Quản trị', roles: ['root', 'admin'], groups: [{ items: [{ tab: 'nguoidung', label: 'Người dùng' }, { tab: 'nhatky', label: 'Nhật ký hoạt động' }] }] },
   { id: 'thepCat', label: 'Thép cắt', soon: true }
 ];
 const svg = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[k] + '</svg>';
@@ -138,7 +148,7 @@ function setupNav() {
   nav.innerHTML = MODULES.map(m => m.soon
     ? '<div class="mod soon"><button class="mod-name" type="button" aria-disabled="true" title="Kho ' + m.label + ': sắp có, chưa dùng được">' + svg(m.id) +
       '<span class="lbl">' + m.label + '</span><span class="badge">Sắp có</span></button></div>'
-    : '<div class="mod"><p class="mod-name" title="' + m.label + '">' + svg(m.id) + '<span class="lbl">' + m.label + '</span></p>' + m.groups.map(g =>
+    : '<div class="mod"' + (m.roles ? ' data-roles="' + m.roles.join(',') + '" hidden' : '') + '><p class="mod-name" title="' + m.label + '">' + svg(m.id) + '<span class="lbl">' + m.label + '</span></p>' + m.groups.map(g =>
       (g.label ? '<p class="grp" id="grp-' + g.items[0].tab + '">' + g.label + '</p><ul aria-labelledby="grp-' + g.items[0].tab + '">' : '<hr class="sep"><ul>') +
       g.items.map(it => {
         NAV[it.tab] = { mod: m.label, label: it.label };
