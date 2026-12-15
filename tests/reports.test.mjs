@@ -77,7 +77,7 @@ const pick = rep => click(`${X} input[name=bc][value=${rep}]`).then(idle);
 const today = '2026-12-14', y0 = 2026; // the frozen clock
 
 // ===== tab =====
-ok('nav item "Báo cáo" sits after "In bảng kê"', await ev(`(()=>{const t=[...document.querySelectorAll('.side-nav .nav-item')];const i=t.findIndex(x=>x.id==='tab-baocao');return i===t.length-1&&t[i-1].id==='tab-bangke'&&t[i].textContent==='Báo cáo'&&t[i].getAttribute('aria-controls')==='panel-baocao'})()`));
+ok('nav item "Báo cáo" sits after "In bảng kê" (the admin items follow it)', await ev(`(()=>{const t=[...document.querySelectorAll('.side-nav .nav-item')];const i=t.findIndex(x=>x.id==='tab-baocao');return t[i+1].id==='tab-nguoidung'&&t[i-1].id==='tab-bangke'&&t[i].textContent==='Báo cáo'&&t[i].getAttribute('aria-controls')==='panel-baocao'})()`));
 ok('panel is labelled by its nav item', await ev(`(()=>{const p=document.getElementById('panel-baocao');return p.getAttribute('aria-labelledby')==='tab-baocao'&&p.hidden})()`));
 ok('no report call before the tab is opened', (await nrpc()) === 0);
 await click('#tab-baocao'); await idle();
