@@ -1,0 +1,381 @@
+'use strict';
+// Kho TP-BTP: the inline add rows of the list tabs: typing, paste from Excel, saving, lookups, the bulk dialog. Needs core.js and lists.js.
+
+// ---------- inline add rows (Excel-like: type across, paste blocks, Enter saves a row, "Lưu tất cả" saves all) ----------
+const XK_COPY = XK_HEAD.filter(k => k !== 'ghi_chu'); // carried to the next XK line
+const MAX_ADD = 500;
+const addRows = key => $$('#panel-' + key + ' tbody tr.addrow');
+const dropRow = tr => tr.parentNode && tr.parentNode.removeChild(tr);
+const fmtT = n => 'T' + String(n).padStart(4, '0');
+
+// Add one entry row below `after` (default: bottom of the add-row block), seeded from the row above.
+function addRow(key, init, after) {
+  const v = VIEWS[key], p = $('#panel-' + key), tb = $('tbody', p), st = $('.status', p), rows = addRows(key);
+  if (rows.length >= MAX_ADD) { st.className = 'status error'; st.textContent = 'Tối đa ' + MAX_ADD + ' dòng nhập cùng lúc. Hãy lưu bớt rồi thêm tiếp.'; return null; }
+  const above = after || rows[rows.length - 1];
+  if (!init) {
+    init = {};
+    if (key === 'xk' && above) XK_COPY.forEach(k => { init[k] = $('[name=' + k + ']', above).value; });
+  }
+  const tr = document.createElement('tr');
+  tr.className = 'addrow';
+  if (key === 'xk' && Object.keys(init).length) tr.dataset.head = '1'; // header copied: typing starts at Mã STT
+  init = { ...init }; // defaults: today in date boxes, Loại hình xuất by sổ
+  v.cols.forEach(x => { if (x.t === 'date' && !init[x.k]) init[x.k] = isoToday(); });
+  if (key === 'xk' && !init.loai_hinh_xuat) init.loai_hinh_xuat = LHX[state.loai];
+  tr.innerHTML = '<td class="act"><button class="btn sm primary" type="button" data-row="save">Lưu</button>' +
+    '<button class="btn sm" type="button" data-row="cancel">Hủy</button>' +
+    '<button class="btn sm" type="button" data-row="plus" aria-label="Thêm dòng bên dưới" title="Thêm dòng bên dưới">+</button></td>' +
+    v.cols.filter(x => x.list).map(x => {
+      if (!x.e) return '<td class="ro' + (x.t === 'num' ? ' n' : '') + '" data-k="' + x.k + '"></td>';
+      const attrs = IN_ATTRS[x.t] || 'type="text" autocomplete="off"';
+      return '<td class="in"><input name="' + x.k + '" ' + attrs + ' value="' + esc(x.t === 'date' ? vnDate(init[x.k]) : init[x.k]) + '" aria-label="' + esc(x.l) + ' (dòng mới)"></td>';
+    }).join('');
+  const empty = $('td.empty', tb);
+  if (empty) dropRow(empty.parentElement);
+  if (above) above.after(tr); else tb.prepend(tr);
+  if (key === 'lsx') seedStt(key, tr);
+  if (!rows.length && !st.classList.contains('error')) {
+    st.className = 'status';
+    st.textContent = 'Dòng mới: Tab sang ô kế, Enter lưu dòng, Esc bỏ dòng. Dán từ Excel được nhiều dòng, nhiều cột.';
+  }
+  updateBar(key);
+  return tr;
+}
+
+const focusRow = (key, tr) => tr && $(tr.dataset.head ? '[name=ma_stt]' : 'input', tr).focus();
+
+// Lệnh SX: next Mã STT, computed once per batch, +1 per row, skipping numbers other open rows already use.
+function seedStt(key, tr) {
+  const s = state.lists[key];
+  s.nextNum = s.nextNum || nextStt().then(t => parseInt(t.slice(1), 10), e => { s.nextNum = null; throw e; });
+  s.nextNum.then(n => {
+    const stt = $('[name=ma_stt]', tr);
+    if (!tr.isConnected || stt.value) return;
+    const used = new Set(addRows(key).map(r => normStt($('[name=ma_stt]', r).value)));
+    while (used.has(fmtT(n))) n++;
+    stt.value = fmtT(n);
+  }).catch(() => {});
+}
+
+function updateBar(key) {
+  const p = $('#panel-' + key), n = addRows(key).length;
+  $('[data-act=saveall]', p).hidden = $('[data-act=cancelall]', p).hidden = !n;
+  $('[data-act=saveall]', p).textContent = 'Lưu tất cả (' + n + ')';
+}
+
+// Lệnh SX rows for many Mã STT in one query per 200 codes -> { ma_stt: row }.
+async function lookupMany(list, loai = state.loai) {
+  const map = {};
+  (await sttRows('lenh_sx', 'ma_stt,ma_ct,ten_ct,hang_muc,don_vi_gia_cong,ten_mat_hang,quy_cach,chieu_dai,dvt,so_luong,trong_luong_rieng', loai, list))
+    .forEach(r => { map[r.ma_stt] = r; });
+  return map;
+}
+
+// BG/XK: fill the looked-up cells of these add rows from Lệnh SX (one batched query).
+async function fillLookup(rows) {
+  const want = rows.map(tr => normStt($('[name=ma_stt]', tr).value));
+  const list = [...new Set(want.filter(Boolean))];
+  let map = {}, err = '';
+  if (list.length) try { map = await lookupMany(list); } catch (e) { err = viErr(e); }
+  rows.forEach((tr, i) => {
+    const stt = $('[name=ma_stt]', tr), ma = want[i], r = map[ma];
+    if (!tr.isConnected || normStt(stt.value) !== ma) return; // user kept typing
+    const msg = !ma ? '' : err || (r ? '' : 'Không có trong Lệnh SX');
+    for (const td of $$('td.ro', tr)) {
+      const k = td.dataset.k;
+      const val = !r ? '' : k === 'tong_khoi_luong' ? (Number(r.so_luong) || 0) * (Number(r.trong_luong_rieng) || 0) : r[k];
+      td.textContent = fmt(val, td.classList.contains('n') ? 'num' : 'text');
+      td.classList.remove('warn');
+    }
+    if (msg) { const td = $('td[data-k=ten_mat_hang]', tr); td.textContent = msg; td.classList.add('warn'); }
+    stt.setAttribute('aria-invalid', !!msg);
+  });
+}
+
+// ---------- paste from Excel ----------
+// Paste a TSV block at the focused cell: lines go to this and the following add rows, cells follow the Excel column order.
+function pasteBlock(key, input, text) {
+  const grid = parseTsv(text);
+  const v = VIEWS[key], start = v.excel.indexOf(input.name), types = Object.fromEntries(v.cols.map(x => [x.k, x.t]));
+  // One cell into a text box: normal paste. Number/date boxes still need "0,09" or "06/01/2026" converted.
+  if (start < 0 || !grid.length || (grid.length < 2 && grid[0].length < 2 && types[input.name] === 'text')) return false;
+  const touched = [], dates = {}; // date columns are read as a whole, so day/month order is decided per column
+  grid[0].forEach((_, j) => { const k = v.excel[start + j]; if (types[k] === 'date') dates[j] = parseDates(grid.map(r => (r[j] || '').trim())); });
+  let tr = input.closest('tr');
+  for (let i = 0; i < grid.length; i++) {
+    if (i) {
+      const nx = tr.nextElementSibling;
+      tr = nx && nx.classList.contains('addrow') ? nx : addRow(key, null, tr);
+      if (!tr) break; // row cap reached, message already shown
+    }
+    const got = new Set(); // fields that received a value
+    let sttHit = false;
+    grid[i].forEach((raw, j) => {
+      const k = v.excel[start + j], el = k && $('input[name="' + k + '"]', tr);
+      if (!el) return; // sheet column the app has no input for (looked up or not stored)
+      const txt = raw.replace(/\s*\n\s*/g, ' ').trim(), val = !txt ? (k === 'loai_hinh_xuat' ? LHX[state.loai] : '') : types[k] === 'num' ? finite(parseNum(txt)) : types[k] === 'date' ? (dates[j] ? dates[j][i] : parseDate(txt)) : txt;
+      if (types[k] === 'num') putNum(el, val); else el.value = val == null ? '' : types[k] === 'date' ? vnDate(val) : val; // an empty date stays empty
+      if (val == null) markBad(el, txt); else clearBad(el);
+      if (val) got.add(k);
+      if (k === 'ma_stt') sttHit = true;
+    });
+    tr.dataset.dirty = '1';
+    if (key === 'lsx') { // same as typing: fill the weight that was not pasted
+      const w = got.has('tong_khoi_luong') && !got.has('trong_luong_rieng') ? 'tong_khoi_luong'
+        : got.has('trong_luong_rieng') && !got.has('tong_khoi_luong') ? 'trong_luong_rieng' : got.has('so_luong') && !got.has('tong_khoi_luong') ? 'so_luong' : null;
+      if (w) syncWeight(tr, { target: $('[name=' + w + ']', tr) });
+    }
+    if (sttHit) touched.push(tr);
+  }
+  if (v.lookup && touched.length) fillLookup(touched);
+  return true;
+}
+
+// ---------- keyboard / events for the add-row block (delegated on tbody, set up once per list) ----------
+function wireAddRows(key) {
+  const tb = $('#panel-' + key + ' tbody');
+  tb.addEventListener('input', e => {
+    const tr = e.target.closest('tr.addrow');
+    if (!tr) return;
+    tr.dataset.dirty = '1';
+    if (key === 'lsx') syncWeight(tr, e);
+    if (VIEWS[key].lookup && e.target.name === 'ma_stt') { clearTimeout(tr._t); tr._t = setTimeout(() => fillLookup([tr]), 300); }
+  });
+  tb.addEventListener('paste', e => {
+    const tr = e.target.closest('tr.addrow');
+    if (tr && e.target.readOnly) return e.preventDefault(); // row is being saved
+    if (tr && e.target.tagName === 'INPUT' && pasteBlock(key, e.target, e.clipboardData.getData('text/plain'))) e.preventDefault();
+  });
+  tb.addEventListener('click', e => {
+    const b = e.target.closest('tr.addrow button[data-row]');
+    if (!b) return;
+    const tr = b.closest('tr'), act = b.dataset.row;
+    if (act === 'save') saveAddRow(key, tr);
+    else if (act === 'cancel') cancelAddRow(key, tr);
+    else focusRow(key, addRow(key, null, tr));
+  });
+  tb.addEventListener('keydown', e => {
+    const el = e.target, tr = el.closest('tr.addrow');
+    if (!tr) return;
+    if (e.key === 'Enter' && el.tagName === 'INPUT') { e.preventDefault(); saveAddRow(key, tr); return; }
+    if (e.key === 'Escape') { e.preventDefault(); cancelAddRow(key, tr); return; }
+    if (el.tagName !== 'INPUT' || e.altKey || e.ctrlKey || e.metaKey) return;
+    let to = null;
+    if (e.key === 'Tab') { // one Tab = one cell, on to the next/previous add row (a date input would eat a Tab per part)
+      const all = $$('input', tb).filter(i => i.closest('tr.addrow')), i = all.indexOf(el);
+      to = all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length];
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // same column, row above/below
+      const sib = e.key === 'ArrowUp' ? tr.previousElementSibling : tr.nextElementSibling;
+      to = sib && sib.classList.contains('addrow') ? $('[name="' + el.name + '"]', sib) : el;
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && el.selectionStart != null) {
+      const left = e.key === 'ArrowLeft'; // move only when the caret is at the edge of the text
+      if (el.selectionStart !== el.selectionEnd || (left ? el.selectionStart !== 0 : el.selectionEnd !== el.value.length)) return;
+      const ins = $$('input', tr);
+      to = ins[ins.indexOf(el) + (left ? -1 : 1)];
+      if (!to) return;
+    } else return;
+    e.preventDefault();
+    if (to) to.focus();
+  });
+}
+
+function cancelAddRow(key, tr) {
+  if (state.lists[key].saving) { state.lists[key].stop = true; return; } // the row is being sent: just don't go on afterwards
+  if (tr.dataset.dirty && !confirm('Bỏ dòng đang nhập?')) return;
+  const p = $('#panel-' + key), st = $('.status', p);
+  const sib = [tr.nextElementSibling, tr.previousElementSibling].find(r => r && r.classList.contains('addrow'));
+  dropRow(tr);
+  closedRows(key);
+  if (sib) focusRow(key, sib); else $('[data-act=add]', p).focus();
+  if (!sib) { st.className = 'status'; st.textContent = listStatus(key); }
+}
+
+function cancelAll(key) {
+  const rows = addRows(key);
+  if (state.lists[key].saving) return;
+  if (rows.some(r => r.dataset.dirty) && !confirm('Bỏ ' + rows.length + ' dòng đang nhập?')) return;
+  rows.forEach(dropRow);
+  closedRows(key);
+  const p = $('#panel-' + key), st = $('.status', p);
+  st.className = 'status';
+  st.textContent = listStatus(key);
+  $('[data-act=add]', p).focus();
+}
+
+// After rows close: refresh the toolbar; with none left, forget the Mã STT counter and bring back the empty-list message.
+function closedRows(key) {
+  updateBar(key);
+  if (addRows(key).length) return;
+  state.lists[key].nextNum = null;
+  if (!$('#panel-' + key + ' tbody tr')) loadList(key);
+}
+
+// Enter / Lưu on one row: saveRows, then go on typing (the next open row, or a new one; XK keeps its header).
+async function saveAddRow(key, tr) {
+  const s = state.lists[key], p = $('#panel-' + key);
+  if (s.saving) return;
+  s.stop = false;
+  const sib = [tr.nextElementSibling, tr.previousElementSibling].find(r => r && r.classList.contains('addrow'));
+  const saved = await saveRows(key, [tr]);
+  if (s.again) { s.again = false; return saveAll(key); } // Lưu tất cả was clicked meanwhile: save the rest now
+  if (!saved) return;
+  if (sib && sib.isConnected) return focusRow(key, sib); // other rows still open: go on with them
+  if (s.stop) return $('[data-act=add]', p).focus(); // Esc or a sổ change during the save
+  const next = {};
+  if (key === 'xk') XK_COPY.forEach(k => { next[k] = saved[0][k]; });
+  focusRow(key, addRow(key, next)); // single-row continuous entry
+}
+
+// "Lưu tất cả". Clicked while a row is being saved: it runs right after that save (see saveAddRow).
+async function saveAll(key) {
+  const s = state.lists[key];
+  if (s.saving) { s.again = true; return; }
+  const saved = await saveRows(key, addRows(key));
+  s.again = false; // clicked again during this save: nothing was left to save
+  if (saved) $('[data-act=add]', $('#panel-' + key)).focus();
+}
+
+const LOST = 'Mất kết nối khi lưu; có thể đã lưu. Bấm Lưu lại: không tạo dòng trùng.';
+// xuat_kho.client_id for a row's content. memo: { sig, cid } (a row's dataset, or one entry of the bulk dialog).
+// Sent again unchanged: same id, so a write that did commit is not added twice. Edited since: a new id, so the
+// edited line is saved (a duplicate the user was warned about) instead of being dropped as "already there".
+function clientId(memo, data) {
+  const sig = JSON.stringify(data);
+  if (memo.sig !== sig) { memo.sig = sig; memo.cid = uuid(); }
+  return memo.cid;
+}
+// Insert rows. Xuất kho rows carry a client_id: sending them again after a lost answer adds nothing twice.
+async function writeRows(table, rows) {
+  const t = db.from(table);
+  let res;
+  try { res = await (table === 'xuat_kho' ? t.upsert(rows, { onConflict: 'client_id', ignoreDuplicates: true }) : t.insert(rows)); }
+  catch (e) { res = { error: e }; }
+  if (res.error) throw table === 'xuat_kho' && !res.error.code ? ruleErr(LOST) : res.error; // no code: the answer was lost, not refused
+}
+
+// The one save path for add rows (Enter, Lưu, Lưu tất cả): check every row first, then one all-or-nothing write.
+// Returns the saved rows' data, or null after showing the errors.
+async function saveRows(key, rows) {
+  const v = VIEWS[key], s = state.lists[key], loai = state.loai, st = $('.status', $('#panel-' + key)), one = rows.length === 1;
+  if (!rows.length || s.saving) return null;
+  s.saving = true;
+  rows.forEach(tr => { tr.classList.remove('bad'); tr.title = ''; $$('input', tr).forEach(i => { i.readOnly = true; if (i.dataset.bad == null) i.removeAttribute('aria-invalid'); }); });
+  const cols = v.cols.filter(x => x.list && x.e), errs = new Map();
+  let datas;
+  const fail = (i, msg, field) => { if (!errs.has(i)) errs.set(i, { msg, field }); };
+  st.className = 'status';
+  st.textContent = one ? 'Đang lưu…' : 'Đang kiểm tra ' + rows.length + ' dòng…';
+  try {
+    datas = rows.map(tr => readForm(tr, cols)); // inside the try: an error here must not leave the tab "saving"
+    datas.forEach((d, i) => {
+      const bad = $('input[data-bad]', rows[i]);
+      if (bad) fail(i, badMsg(key, bad), bad.name);
+      if (!d.ma_stt) fail(i, 'chưa nhập Mã STT', 'ma_stt');
+      else if (key === 'lsx' && cols.every(c => c.k === 'ma_stt' || c.t === 'date' || d[c.k] == null || d[c.k] === '')) fail(i, 'dòng trống, hãy nhập dữ liệu hoặc bấm Hủy dòng này', 'ma_stt');
+    });
+    const stts = datas.map(d => d.ma_stt), list = [...new Set(stts.filter(Boolean))];
+    if (key === 'lsx' || key === 'bg') // one row per Mã STT inside the batch
+      stts.forEach((m, i) => { if (m && stts.indexOf(m) !== i) fail(i, 'Mã STT ' + m + ' trùng với dòng khác đang nhập', 'ma_stt'); });
+    if (list.length) { // one query: BG/XK need the Mã STT in Lệnh SX, a new Lệnh SX row must not be there yet
+      const found = await lookupMany(list, loai);
+      stts.forEach((m, i) => {
+        if (m && v.lookup && !found[m]) fail(i, 'Mã STT ' + m + ' không có trong Lệnh SX nên chưa lưu được', 'ma_stt');
+        if (m && !v.lookup && found[m]) fail(i, 'Mã STT ' + m + ' đã có trong Lệnh SX', 'ma_stt');
+      });
+    }
+    if (key === 'bg' && list.length) { // and against the database: one BG row per Mã STT (a second one would double "SL đã BG")
+      const have = new Set((await sttRows('ban_giao', 'ma_stt', loai, list)).map(r => r.ma_stt));
+      stts.forEach((m, i) => { if (have.has(m)) fail(i, 'Mã STT ' + m + ' đã có dòng Bàn giao. Hãy tìm dòng đó và bấm Sửa thay vì thêm dòng mới', 'ma_stt'); });
+    }
+    if (errs.size) {
+      errs.forEach(({ msg, field }, i) => {
+        rows[i].classList.add('bad');
+        rows[i].title = msg;
+        if (field) $('[name="' + field + '"]', rows[i]).setAttribute('aria-invalid', 'true');
+      });
+      const [i0, e0] = errs.entries().next().value;
+      st.className = 'status error';
+      st.textContent = one ? cap(e0.msg) + '.' : errs.size + ' dòng lỗi, chưa lưu dòng nào. Dòng ' + (i0 + 1) + ': ' + e0.msg + '.';
+      ($('[aria-invalid=true]', rows[i0]) || $('input', rows[i0])).focus();
+      return null;
+    }
+    if (!one) st.textContent = 'Đang lưu ' + rows.length + ' dòng…';
+    datas.forEach((d, i) => { d.loai = loai; if (key === 'xk') d.client_id = clientId(rows[i].dataset, d); });
+    await writeRows(v.table, datas);
+  } catch (ex) {
+    st.className = 'status error';
+    st.textContent = viErr(ex) + (one || ex.message === LOST ? '' : ' Chưa lưu dòng nào.');
+    if (one) {
+      const f = $('[name="' + (errField(ex) || '') + '"]', rows[0]) || $('input', rows[0]);
+      if (errField(ex)) f.setAttribute('aria-invalid', 'true');
+      f.focus();
+    }
+    return null;
+  } finally {
+    s.saving = false;
+    rows.forEach(tr => $$('input', tr).forEach(i => { i.readOnly = false; }));
+  }
+  // Saved: take the rows out before reloading, so loadList never keeps them and they are never saved twice.
+  rows.forEach(dropRow);
+  s.nextNum = null; // the database changed
+  s.page = 0; // newest first: the saved rows show right under the add rows
+  updateBar(key);
+  toast(one ? 'Đã thêm dòng ' + datas[0].ma_stt + '.' : 'Đã thêm ' + rows.length + ' dòng.');
+  await afterWrite(key);
+  return datas;
+}
+
+function openBulk() {
+  const cols = XK_HEAD.map(k => VIEWS.xk.cols.find(x => x.k === k));
+  const form = openDialog(
+    '<form class="dlg"><h2 id="dlg-title">Thêm nhiều dòng Xuất kho ' + soTag() + '</h2>' +
+    '<fieldset><legend>Thông tin chung, áp dụng cho mọi dòng</legend><div class="fields">' +
+      cols.map(x => fieldHtml(x, x.k === 'ngay_xk' ? isoToday() : x.k === 'loai_hinh_xuat' ? LHX[state.loai] : '')).join('') + '</div></fieldset>' +
+    '<label class="f"><span>Danh sách Mã STT</span><textarea name="list" rows="6" required aria-describedby="bulk-hint"></textarea></label>' +
+    '<p id="bulk-hint" class="hint">Mỗi dòng một mã hoặc cách nhau bằng dấu phẩy. Nhập dải mã dạng T0100-T0150.</p>' +
+    dlgActions('Thêm các dòng') + '</form>');
+  const err = $('.error', form);
+  const cids = new Map(); // Mã STT -> { sig, cid } for this dialog (see clientId): Thêm again after a lost answer adds no line twice
+
+  // Defaults from the latest xuat_kho row of this sổ.
+  db.from('xuat_kho').select('loai_hinh_xuat,hinh_thuc_xuat,thu_kho').eq('loai', state.loai)
+    .order('id', { ascending: false }).limit(1).then(({ data }) => {
+      const r = data && data[0];
+      if (r) ['loai_hinh_xuat', 'hinh_thuc_xuat', 'thu_kho'].forEach(k => { if (!form.elements[k].value) form.elements[k].value = r[k] || ''; });
+    });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    err.textContent = '';
+    const { list, bad } = parseStt(form.elements.list.value);
+    if (bad.length) { err.textContent = 'Dải mã không hợp lệ: ' + bad.join(', '); return; }
+    if (!list.length) { err.textContent = 'Chưa nhập Mã STT nào.'; return; }
+    const head = readForm(form, cols), badIn = $('[data-bad]', form);
+    if (badIn) { err.textContent = cap(badMsg('xk', badIn)) + '.'; return badIn.focus(); }
+    const btn = $('[type=submit]', form);
+    btn.disabled = true;
+    btn.textContent = 'Đang kiểm tra ' + list.length + ' mã…';
+    try {
+      const found = new Set((await sttRows('lenh_sx', 'ma_stt', state.loai, list)).map(r => r.ma_stt));
+      const missing = list.filter(m => !found.has(m));
+      if (missing.length) {
+        err.textContent = missing.length + ' mã không có trong Lệnh SX sổ ' + SO[state.loai] + ', chưa thêm dòng nào: ' +
+          missing.slice(0, 80).join(', ') + (missing.length > 80 ? ', …' : '');
+        return;
+      }
+      const rows = list.map(ma => { const r = Object.assign({}, head, { loai: state.loai, ma_stt: ma });
+        return Object.assign(r, { client_id: clientId(cids.get(ma) || cids.set(ma, {}).get(ma), r) }); });
+      btn.textContent = 'Đang thêm…';
+      await writeRows('xuat_kho', rows);
+      $('#dlg').close();
+      toast('Đã thêm ' + rows.length + ' dòng xuất kho.');
+      afterWrite('xk');
+    } catch (ex) {
+      err.textContent = viErr(ex);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Thêm các dòng';
+    }
+  });
+}

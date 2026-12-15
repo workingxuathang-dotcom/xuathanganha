@@ -1,9 +1,9 @@
-// parseNum / parseDate / parseDates from web/app.js, run in Node (no browser).
+// parseNum / parseDate / parseDates from web/core.js, run in Node (no browser).
 import fs from 'node:fs';
 import path from 'node:path';
 import { ok, done } from './cdp.mjs';
 
-const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'app.js'), 'utf8');
+const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'core.js'), 'utf8');
 const a = src.indexOf('function parseNum'), b = src.indexOf('function parseVnDate(s)');
 const f = new Function('pad2', src.slice(a, b + src.slice(b).search(/\n\}/) + 2) + '; return {parseNum, parseDates, parseDate, parseVnDate, parseTyped};')(n => String(n).padStart(2, '0'));
 const eq = (got, want, what) => ok(what + ' -> ' + JSON.stringify(want), JSON.stringify(got) === JSON.stringify(want), got);
