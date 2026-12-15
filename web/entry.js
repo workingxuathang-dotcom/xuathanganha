@@ -47,17 +47,24 @@ function addRow(key, init, after) {
 const focusRow = (key, tr) => tr && $(tr.dataset.head ? '[name=ma_stt]' : 'input', tr).focus();
 
 // Lệnh SX: next Mã STT, computed once per batch, +1 per row, skipping numbers other open rows already use.
-function seedStt(key, tr) {
+function seedStt(key, tr, renumbered) {
   const s = state.lists[key];
   s.nextNum = s.nextNum || nextStt().then(t => parseInt(t.slice(1), 10), e => { s.nextNum = null; throw e; });
   s.nextNum.then(n => {
     const stt = $('[name=ma_stt]', tr);
     if (!tr.isConnected || stt.value) return;
+    // taken: typed in my other rows, reserved by other users (collab.js: their seeded codes), already in the list on screen
     const used = new Set(addRows(key).map(r => normStt($('[name=ma_stt]', r).value))), held = heldElsewhere(key, 'ma_stt');
-    while (used.has(fmtT(n)) || held.has(fmtT(n))) n++;
+    const reserved = collabReserved(state.loai), listed = new Set(s.rows.map(r => normStt(r.ma_stt)));
+    while (used.has(fmtT(n)) || held.has(fmtT(n)) || reserved.has(fmtT(n)) || listed.has(fmtT(n))) n++;
     stt.value = tr.dataset.seeded = fmtT(n); // seeded: still this value = never typed over, so a collision may renumber it
+    if (renumbered) toast('Mã STT đã đổi sang ' + stt.value + ' vì người khác đang dùng');
+    collabReserve(); // tell the others which code this row holds
   }).catch(() => {});
 }
+
+// Two users were given the same automatic code (collab.js decides who gives way): this row takes the next free one.
+function reseedRow(tr) { $('[name=ma_stt]', tr).value = ''; seedStt('lsx', tr, true); }
 
 // A Lệnh SX save hit a duplicate Mã STT (someone else saved first): forget the counter and give the automatic codes new
 // numbers. A typed or pasted code is never changed. Returns whether any row was renumbered.
@@ -220,6 +227,7 @@ function cancelAll(key) {
 // After rows close: refresh the toolbar; with none left, forget the Mã STT counter and bring back the empty-list message.
 function closedRows(key) {
   updateBar(key);
+  collabReserve();
   if (addRows(key).length) return;
   state.lists[key].nextNum = null;
   if (!$('#panel-' + key + ' tbody tr')) loadList(key);
@@ -383,7 +391,8 @@ async function saveRows(key, rows) {
       return null;
     }
     if (!one) st.textContent = 'Đang lưu ' + rows.length + ' dòng…';
-    const prior = rows.map(tr => tr.dataset.cid); // set = this row was already sent once (a retry)
+    // client_ids of the rows WITHOUT a Số PXK that were already sent once (a retry): only they may join their stored phiếu, never a typed one
+    const prior = rows.map((tr, i) => datas[i].so_pxk ? null : tr.dataset.cid);
     if (key === 'xk') ph = newPhieu(datas);
     datas.forEach((d, i) => { d.loai = loai; if (key === 'xk') d.client_id = clientId(rows[i].dataset, d); });
     if (key === 'xk' && !(await pxkJoinOk(loai, datas))) { st.textContent = 'Chưa lưu dòng nào.'; return null; }
@@ -405,6 +414,7 @@ async function saveRows(key, rows) {
   }
   // Saved: take the rows out before reloading, so loadList never keeps them and they are never saved twice.
   rows.forEach(dropRow);
+  collabReserve();
   s.nextNum = null; // the database changed
   s.page = 0; // newest first: the saved rows show right under the add rows
   updateBar(key);
@@ -459,7 +469,7 @@ function openBulk() {
       if (isPh(head.so_pxk)) { err.textContent = 'Số PXK không được bắt đầu bằng #.'; return; }
       if (head.so_pxk && heldElsewhere('xk', 'so_pxk').has(head.so_pxk)) { err.textContent = 'Số PXK ' + head.so_pxk + ' đang được người khác nhập.'; return; }
       const rows = list.map(ma => Object.assign({}, head, { loai: state.loai, ma_stt: ma }));
-      const prior = [...cids.values()].map(m => m.cid);
+      const prior = rows.map(r => r.so_pxk ? null : (cids.get(r.ma_stt) || {}).cid); // placeholder lines only (see saveRows)
       const ph = newPhieu(rows); // empty Số PXK: one new phiếu for all the lines
       rows.forEach(r => { r.client_id = clientId(cids.get(r.ma_stt) || cids.set(r.ma_stt, {}).get(r.ma_stt), r); });
       if (!(await pxkJoinOk(state.loai, rows))) { err.textContent = 'Chưa thêm dòng nào.'; return; }

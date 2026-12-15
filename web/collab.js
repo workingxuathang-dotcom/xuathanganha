@@ -22,6 +22,8 @@ const collab = {
   pmine: new Map(),   // Số PXK -> { ts, beat }: phiếu I hold
   locks: new Map(),   // 'tab:id' -> { peer, email, ts }
   focus: new Map(),   // peer -> { tab, loai, rid, c, ts }
+  res: new Map(),     // peer -> { email, loai, codes: Set, ts }: the automatic Mã STT their open add rows hold
+  resSent: '', resBeat: -1e12,
   acts: new Map(),    // 'peer|tab' -> { peer, email, tab, n, ts }: people with pending add rows
   amine: new Map(),   // tab -> { n, ts, beat }: my pending add rows, as announced
   mine: null,         // my Sửa lock { tab, id, ts, beat }
@@ -33,6 +35,7 @@ const collab = {
     if (collab.mine && t - collab.mine.ts >= collab.IDLE_MS) collabRelease();
     for (const [k, l] of collab.plocks) if (t - l.ts >= collab.IDLE_MS) collab.plocks.delete(k);
     for (const [k, a] of collab.acts) if (t - a.ts >= collab.IDLE_MS) collab.acts.delete(k);
+    for (const [k, r] of collab.res) if (t - r.ts >= 3.5 * collab.HB_MS) collab.res.delete(k); // its holder stopped re-announcing
     cxPaint();
     collabTouch(false);
   }
@@ -61,6 +64,7 @@ function collabState() {
 // Track presence when something changed, at most once per TRACK_MS (a change inside the window waits for it).
 function collabTouch(active) {
   cxSyncP(active !== false); // sweep passes false: a timer is not activity
+  cxSyncRes();
   cxSyncAct(active !== false);
   if (!collab.ok.presence || !collab.pch) return;
   const s = JSON.stringify(collabState());
@@ -142,6 +146,58 @@ function cxActive() { // typing in the Sửa dialog keeps my lock alive; others 
   if (m.ts - m.beat >= collab.HB_MS) { m.beat = m.ts; cxSend('lock', { id: collab.id, email: collab.email, tab: m.tab, rid: m.id, on: true, left: cxLeft(m.ts) }); }
 }
 
+// ---------- automatic Mã STT reservations (Lệnh SX add rows) ----------
+// Each client announces the codes the app gave its open add rows (dataset.seeded, never typed text) as {loai, codes}, again every HB_MS.
+// Seeding skips codes others hold (entry.js seedStt). If two seeded rows still got the same code, the holder whose key
+// (e-mail, then client id) sorts later renumbers and the other keeps it. A typed or pasted code is never changed, only flagged.
+function cxMyCodes() {
+  if (typeof addRows !== 'function') return [];
+  return addRows('lsx').map(tr => [normStt(($('[name=ma_stt]', tr) || {}).value), tr.dataset.seeded]).filter(([c, sd]) => c && sd === c).map(([c]) => c).slice(0, 200);
+}
+function cxSyncRes() {
+  const t = collab.now(), codes = cxMyCodes(), s = JSON.stringify([state.loai, codes]);
+  if (!collab.on || (s === collab.resSent && !(codes.length && t - collab.resBeat >= collab.HB_MS))) return;
+  collab.resSent = s; collab.resBeat = t;
+  cxSend('res', { id: collab.id, email: collab.email, loai: state.loai, codes });
+}
+// entry.js: codes other users hold in this sổ
+function collabReserved(loai) {
+  const out = new Set();
+  for (const r of collab.res.values()) if (r.loai === loai && collab.now() - r.ts < 3.5 * collab.HB_MS) r.codes.forEach(c => out.add(c));
+  return out;
+}
+// entry.js: my add rows changed (a code seeded, rows saved or cancelled): announce and re-check, once per task
+function collabReserve() {
+  if (!collab.on || collab.resT) return;
+  collab.resT = setTimeout(() => { collab.resT = null; cxSyncRes(); cxResolve(); }, 0);
+}
+function cxResolve() {
+  if (!collab.on || typeof addRows !== 'function') return;
+  const mine = collab.email + '\n' + collab.id;
+  for (const tr of addRows('lsx')) {
+    const code = normStt(($('[name=ma_stt]', tr) || {}).value);
+    let other = null, give = false;
+    for (const [peer, r] of collab.res) {
+      if (!code || r.loai !== state.loai || !r.codes.has(code)) continue;
+      other = r;
+      if (tr.dataset.seeded === code && mine > r.email + '\n' + peer) give = true;
+    }
+    if (give) { reseedRow(tr); continue; }
+    let w = $('.cx-clash', tr);
+    if (other && !tr.dataset.seeded) { // typed or pasted: leave it, warn
+      if (!w) { w = document.createElement('span'); w.className = 'cx-clash'; w.setAttribute('role', 'status'); $('td.act', tr).append(w); }
+      w.textContent = 'đang trùng với dòng đang nhập của ' + cxName(other.email);
+    } else if (w) w.remove();
+  }
+}
+function cxOnRes(p) {
+  if (!p || typeof p !== 'object' || p.id === collab.id || typeof p.id !== 'string') return;
+  const codes = new Set((Array.isArray(p.codes) ? p.codes.slice(0, 200) : []).filter(c => typeof c === 'string' && /^[A-Z0-9-]{1,20}$/.test(c))), peer = collab.peers.get(p.id);
+  if (codes.size) collab.res.set(p.id.slice(0, 64), { email: peer ? peer.email : cxStr(p.email), loai: cxStr(p.loai, 8), codes, ts: collab.now() });
+  else collab.res.delete(p.id.slice(0, 64));
+  cxResolve();
+}
+
 // ---------- receiving ----------
 function cxSync() {
   const st = collab.pch ? collab.pch.presenceState() : {}, next = new Map();
@@ -165,9 +221,12 @@ function cxSync() {
   for (const [k, l] of collab.locks) if (!next.has(l.peer)) collab.locks.delete(k); // its owner left
   for (const [k, l] of collab.plocks) if (!next.has(l.peer)) collab.plocks.delete(k);
   for (const [k, a] of collab.acts) if (!next.has(a.peer)) collab.acts.delete(k);
+  for (const k of collab.res.keys()) if (!next.has(k)) collab.res.delete(k);
   for (const k of collab.focus.keys()) if (!next.has(k)) collab.focus.delete(k);
   collab.peers = next;
+  collab.synced = true; // joins and leaves are announced from the 2nd sync on (the first one after login is the silent baseline)
   cxPaint();
+  cxResolve();
 }
 // A remote selection: the cell (rid, c) and the opposite corner (rid2, c2) of a range. Only coordinates, never cell text.
 function cxOnFocus(p) {
@@ -250,6 +309,9 @@ function cxEnsureUi() {
   live.id = 'cx-live'; live.className = 'sr-only'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
   strip.append(live);
   $('.topbar .user').prepend(strip);
+  const ol = document.createElement('section'); // the sidebar block "Đang trực tuyến (N)"
+  ol.id = 'cx-online'; ol.className = 'cx-online'; ol.hidden = true;
+  $('#side').append(ol);
   for (const k in VIEWS) {
     const a = document.createElement('span');
     a.className = 'cx-adds'; a.hidden = true; a.setAttribute('role', 'status');
@@ -261,6 +323,7 @@ function cxEnsureUi() {
   $('#dlg').addEventListener('keydown', cxActive);
   document.addEventListener('input', collabTouch);
   document.addEventListener('keydown', collabTouch);
+  document.addEventListener('input', cxResolve); // a typed code may now clash with someone's
   document.addEventListener('click', collabTouch);
   for (const ev of ['mousedown', 'mousemove', 'mouseup', 'keydown']) document.addEventListener(ev, cxSelSoon);
   addEventListener('resize', cxPaint);
@@ -347,6 +410,7 @@ function cxPaint() {
     const el = $('.cx-adds', p);
     if (el) { el.hidden = !n; el.textContent = n ? 'đang nhập ' + n + ' dòng' : ''; el.title = who.join(', '); }
   }
+  cxOnline();
   // announce a hold or add-row activity when it starts or ends (the countdown itself is aria-live off)
   const now = new Map($$('tr.cx-act').map(r => [r.dataset.cx, $('b', r).textContent + $('b', r).nextSibling.textContent]));
   for (const [k, t] of now) if (!collab.seen.has(k)) cxSay(t);
@@ -355,6 +419,50 @@ function cxPaint() {
   // one shared 1 s timer, only while a countdown is on screen
   if ($$('.cx-cd').length) { if (!collab.tickT) collab.tickT = setInterval(cxTick, 1000); }
   else { clearInterval(collab.tickT); collab.tickT = null; }
+}
+// ---------- sidebar: who else is online and what they are doing ----------
+// From presence and the hold / add-row announcements already broadcast: never typed text. Names go in with textContent.
+function cxDoing(key) {
+  const rowOf = (tab, id) => { const r = state.lists[tab] && state.lists[tab].rows.find(x => String(x.id) === String(id)); return r && r.ma_stt; };
+  const px = [...collab.plocks].find(([, l]) => l.peer === key), lk = [...collab.locks].find(([, l]) => l.peer === key), ad = [...collab.acts.values()].find(a => a.peer === key);
+  if (px && ad) return 'đang thêm phiếu · giữ ' + px[0];
+  if (px) return 'đang sửa phiếu ' + px[0];
+  if (lk) { const [tab, id] = lk[0].split(':'), m = rowOf(tab, id); return 'đang sửa dòng' + (m ? ' ' + m : ''); }
+  if (ad) return 'đang thêm ' + ad.n + ' dòng';
+  return 'đang xem';
+}
+function cxOnline() {
+  const box = $('#cx-online');
+  if (!box) return;
+  const people = new Map(); // one entry per e-mail (a second tab of the same account is the same person here)
+  if (collab.on) for (const [key, p] of collab.peers) if (p.email && !people.has(p.email)) people.set(p.email, cxDoing(key));
+  box.hidden = !people.size;
+  box.replaceChildren();
+  const names = [...people.keys()].map(cxName);
+  if (collab.olSeen) { // join / leave, announced politely; the first sync after login is silent
+    for (const e of people.keys()) if (!collab.olSeen.has(e)) cxSay(cxName(e) + ' vừa vào');
+    for (const e of collab.olSeen) if (!people.has(e)) cxSay(cxName(e) + ' đã rời');
+  }
+  collab.olSeen = collab.on && collab.synced ? new Set(people.keys()) : null;
+  if (!people.size) return;
+  const n = people.size + 1, label = 'Đang trực tuyến (' + n + ')';
+  box.setAttribute('aria-label', label + ': ' + names.join(', '));
+  box.title = label + ': ' + names.join(', ');
+  const t = document.createElement('p'), dot = document.createElement('span'), tt = document.createElement('span'), cn = document.createElement('span'), ul = document.createElement('ul');
+  t.className = 'cx-ol-title'; dot.className = 'cx-ol-dot'; tt.className = 'cx-ol-t'; cn.className = 'cx-ol-n';
+  tt.textContent = label; cn.textContent = n; ul.className = 'cx-ol-list';
+  t.append(dot, tt, cn);
+  const all = [...people];
+  for (const [e, what] of all.slice(0, 5)) {
+    const li = document.createElement('li'), av = document.createElement('span'), nm = document.createElement('span'), wh = document.createElement('span');
+    av.className = 'cx-ol-av'; av.setAttribute('aria-hidden', 'true'); av.textContent = ([...e][0] || '?').toUpperCase(); av.style.setProperty('--cx', collabColor(e));
+    nm.className = 'cx-ol-name'; nm.textContent = cxName(e);
+    wh.className = 'cx-ol-what'; wh.textContent = what; // aria-live is off: only join / leave are announced
+    li.append(av, nm, wh);
+    ul.append(li);
+  }
+  if (all.length > 5) { const m = document.createElement('li'); m.className = 'cx-ol-more'; m.textContent = '+' + (all.length - 5) + ' nữa'; ul.append(m); }
+  box.append(t, ul);
 }
 const cxSay = t => { const l = $('#cx-live'); if (l) l.textContent = t; };
 function cxCd(until) {
@@ -404,6 +512,7 @@ function cxConnect() {
     p.on('presence', { event: 'sync' }, cxSync);
     l.on('broadcast', { event: 'focus' }, m => cxOnFocus(m && m.payload));
     l.on('broadcast', { event: 'lock' }, m => cxOnLock(m && m.payload));
+    l.on('broadcast', { event: 'res' }, m => cxOnRes(m && m.payload));
     l.on('broadcast', { event: 'act' }, m => cxOnAct(m && m.payload));
     l.on('broadcast', { event: 'plock' }, m => cxOnPLock(m && m.payload));
     l.on('broadcast', { event: 'db' }, m => cxOnDb(m && m.payload));
@@ -422,7 +531,7 @@ function cxOnStatus(which, s, ch) {
     if (collab.ok.presence && collab.ok.live) {
       collab.retries = 0;
       collab.sent = ''; collab.lastTrack = -1e12;
-      collab.pmine = new Map(); collab.amine = new Map(); // the others forgot what I held: announce it again
+      collab.resSent = ''; collab.pmine = new Map(); collab.amine = new Map(); // the others forgot what I held: announce it again
       collabTouch();
       if (collab.mine) cxSend('lock', { id: collab.id, email: collab.email, tab: collab.mine.tab, rid: collab.mine.id, on: true, left: cxLeft(collab.mine.ts) });
     }
@@ -434,7 +543,8 @@ function cxOnStatus(which, s, ch) {
 }
 // Something broke: forget the others (we can no longer see them or their locks) and try again, slower each time.
 function cxFail() {
-  collab.peers = new Map(); collab.locks = new Map(); collab.plocks = new Map(); collab.acts = new Map(); collab.focus = new Map();
+  collab.synced = false;
+  collab.peers = new Map(); collab.locks = new Map(); collab.plocks = new Map(); collab.acts = new Map(); collab.res = new Map(); collab.focus = new Map();
   if (!collab.rt) collab.rt = setTimeout(() => { collab.rt = null; if (collab.on) cxConnect(); }, collab.delay(collab.retries++));
   cxPaint();
 }
@@ -447,7 +557,7 @@ function cxDisconnect() {
 function cxStart(session) {
   collab.id = uuid();
   collab.email = cxStr(session && session.user && session.user.email);
-  collab.retries = 0; collab.lastFocus = ''; collab.on = true;
+  collab.retries = 0; collab.lastFocus = ''; collab.on = true; collab.synced = false;
   cxEnsureUi();
   cxConnect();
 }
@@ -456,13 +566,15 @@ function cxStop() {
   collab.lastFocus = ''; collab.on = true; cxSelSend(); // tell the others my selection is gone
   for (const k of collab.amine.keys()) cxSend('act', { id: collab.id, email: collab.email, tab: k, n: 0, left: 0 });
   collab.amine = new Map();
+  if (collab.resSent && !collab.resSent.endsWith(',[]]')) cxSend('res', { id: collab.id, email: collab.email, loai: state.loai, codes: [] });
+  collab.resSent = '';
   for (const k of collab.pmine.keys()) cxSend('plock', { id: collab.id, email: collab.email, pxk: k, on: false });
   collab.pmine = new Map();
-  collab.on = false;
+  collab.on = false; collab.synced = false;
   clearTimeout(collab.rt); collab.rt = null;
   clearTimeout(collab.dt);
   cxDisconnect();
-  collab.peers = new Map(); collab.locks = new Map(); collab.plocks = new Map(); collab.acts = new Map(); collab.focus = new Map();
+  collab.peers = new Map(); collab.locks = new Map(); collab.plocks = new Map(); collab.acts = new Map(); collab.res = new Map(); collab.focus = new Map();
   cxPaint();
 }
 

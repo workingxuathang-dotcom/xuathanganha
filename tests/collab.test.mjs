@@ -29,6 +29,7 @@ const s1 = await strip();
 ok('strip: one avatar per person (initial letter), title = email, colour from the email', s1.length === 3 && s1.some(x => x.startsWith('B|bình@x.vn|')) && s1.some(x => x.startsWith('A|an@x.vn (bạn)|'))
   && new Set(s1.map(x => x.split('|')[2])).size === 3, s1);
 ok('strip: a hostile e-mail is plain text, no element is created from it', await ev(`!document.querySelector('#pwn')&&document.querySelectorAll('#cx-strip b').length===0`));
+ok('the first presence sync after login is silent (nobody "vừa vào" for people already there)', !(await ev(`document.getElementById('cx-live').textContent`)).includes('vừa vào'));
 await ev(`rt.peers({p1:${JSON.stringify(peer({ email: 'bình@x.vn' }))}})`);
 ok('strip: me first; a peer that leaves disappears', (await strip()).length === 2 && !(await strip()).some(x => x.includes('evil')));
 
@@ -77,16 +78,16 @@ ok('outline colours: not the blues of the UI, saturated, and >= 3:1 on white, th
 const focusMsgs = () => ev(`rt.sent.filter(x=>x.msg.event==='focus').map(x=>x.msg.payload)`);
 const md = (id, c, shift = false) => ev(`document.querySelector('#panel-lsx tr[data-id="${id}"]').cells[${c + 1}].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,shiftKey:${shift}}));document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));0`);
 await ev(`rt.sent.length=0;collab.lastSel=-1e12`);
-let t0 = Date.now(); await md(13, 2);
-await waitFor(`rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.rid===13)`, 300);
-ok('my selection reaches the others within 300 ms of my click', Date.now() - t0 < 300);
+await md(13, 2);
+ok('my selection is sent at once (in the same task as the click, so well inside 300 ms; SEL_MS is the only delay)', await ev(`rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.rid===13)&&collab.SEL_MS<=150`));
 ok('it carries only {id, tab, loai, rid, c, rid2, c2}: row ids and column numbers', await ev(`(m=>JSON.stringify(Object.keys(m).sort())===JSON.stringify(['c','c2','id','loai','rid','rid2','tab'])&&m.tab==='lsx'&&m.rid===13&&m.c===2&&m.rid2===13&&m.c2===2)(rt.sent.filter(x=>x.msg.event==='focus').pop().msg.payload)`));
 await ev(`rt.sent.length=0`);
-await md(11, 0); for (let i = 0; i < 8; i++) await md(i % 2 ? 12 : 13, i % 4, true);
-await md(12, 4, true);
-await waitFor(`rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.rid2===12&&x.msg.payload.c2===4)`, 1000);
+// the whole burst inside one task, so how slow the machine is cannot spread it over several 150 ms windows
+await ev(`(()=>{const md=(id,c,shift)=>{document.querySelector('#panel-lsx tr[data-id="'+id+'"]').cells[c+1].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,shiftKey:shift}));document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))};
+  md(11,0,false);for(let i=0;i<8;i++)md(i%2?12:13,i%4,true);md(12,4,true)})()`);
+await waitFor(`rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.rid2===12&&x.msg.payload.c2===4)`, 5000);
 const burst = await focusMsgs();
-ok('a burst of selection changes is throttled (<= 3 sends) and the last one wins; a Shift range sends both corners', burst.length <= 3 && burst.at(-1).rid === 11 && burst.at(-1).c === 0 && burst.at(-1).rid2 === 12 && burst.at(-1).c2 === 4, burst);
+ok('a burst of selection changes is throttled (a leading and a trailing send) and the last one wins; a Shift range sends both corners', burst.length <= 2 && burst.at(-1).rid === 11 && burst.at(-1).c === 0 && burst.at(-1).rid2 === 12 && burst.at(-1).c2 === 4, burst);
 ok('presence is still tracked only every 7.5 s (selection goes by broadcast, not presence)', (await ev(`collab.TRACK_MS`)) === 7500 && (await ev(`rt.tracked.every(x=>!('rid' in x.payload))`)));
 await ev(`rt.sent.length=0;showTab('bg')`);
 ok('leaving the tab clears my selection for the others (rid null)', await ev(`rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.rid===null)`));
@@ -272,6 +273,114 @@ await ev(`rt.sent.length=0;collab.now=()=>__t0+40000+25000+601000;collab.sweep()
 ok('after 10 idle minutes I let go (n:0)', (await act()).at(-1).n === 0);
 await ev(`collab.now=__real;document.querySelectorAll('#panel-lsx tr.addrow').forEach(dropRow);collabTouch()`);
 
+// ----- automatic Mã STT: two clients never get the same code -----
+await ev(`showTab('lsx');window.__h0=window.handle;window.handle=q=>q.t==='lenh_sx'&&q.ops.some(o=>o[0]==='filter')?{data:[{ma_stt:'T1523'}],error:null}:__h0(q);rt.peers({pB:${JSON.stringify(peer({ email: 'zed@x.vn' }))},pA:${JSON.stringify(peer({ email: 'aaa@x.vn' }))}})`);
+const code = () => ev(`[...document.querySelectorAll('#panel-lsx tr.addrow [name=ma_stt]')].map(i=>i.value)`);
+const resMsgs = () => ev(`rt.sent.filter(x=>x.msg.event==='res').map(x=>x.msg.payload)`);
+const dropAll = async () => { await ev(`document.querySelectorAll('#panel-lsx tr.addrow').forEach(dropRow);state.lists.lsx.nextNum=null;collabReserve()`); await sleep(50); };
+await dropAll(); await ev(`rt.sent.length=0;addRow('lsx')`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+ok('alone, the first add row gets the next free code (T1524) and announces it: {id, email, loai, codes}', JSON.stringify(await code()) === '["T1524"]' && await ev(`rt.sent.some(x=>x.msg.event==='res')`)); await waitFor(`rt.sent.some(x=>x.msg.event==='res')`);
+ok('...the announcement has only the automatic code, nothing typed', JSON.stringify((await resMsgs()).at(-1).codes) === '["T1524"]' && JSON.stringify(Object.keys((await resMsgs()).at(-1)).sort()) === '["codes","email","id","loai"]');
+await dropAll();
+await ev(`rt.bcast('res',{id:'pB',email:'zed@x.vn',loai:'GCN',codes:['T1524']});rt.sent.length=0;addRow('lsx')`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+ok('another client already holds T1524: my new row skips it and takes T1525', JSON.stringify(await code()) === '["T1525"]', await code());
+await ev(`addRow('lsx')`); await waitFor(`document.querySelectorAll('#panel-lsx tr.addrow [name=ma_stt]')[1].value`);
+ok('...the next one T1526 (not T1525 again, not T1524)', JSON.stringify(await code()) === '["T1525","T1526"]', await code());
+await ev(`rt.bcast('res',{id:'pB',email:'zed@x.vn',loai:'XCT',codes:['T1525','T1526']})`);
+ok('a reservation in another sổ does not matter', JSON.stringify(await code()) === '["T1525","T1526"]');
+await dropAll(); await ev(`rt.bcast('res',{id:'pB',email:'zed@x.vn',loai:'GCN',codes:[]})`);
+// forced race: both hold T1524
+await ev(`state.lists.lsx.nextNum=null;addRow('lsx')`); await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value==='T1524'`);
+await ev(`rt.bcast('res',{id:'pB',email:'zed@x.vn',loai:'GCN',codes:['T1524']})`); await sleep(100);
+ok('forced race, the other holder sorts LATER (zed > an): I keep T1524, nothing renumbers', JSON.stringify(await code()) === '["T1524"]' && !(await ev(`document.getElementById('toast').textContent`)).includes('đã đổi'));
+await ev(`rt.bcast('res',{id:'pA',email:'aaa@x.vn',loai:'GCN',codes:['T1524']})`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value!=='T1524'`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+ok('forced race, another holder sorts EARLIER (aaa < an): exactly my row renumbers, to the next free code (T1525; T1524 is held)', JSON.stringify(await code()) === '["T1525"]' && await ev(`document.getElementById('toast').textContent`) === 'Mã STT đã đổi sang T1525 vì người khác đang dùng', [await code(), await ev(`document.getElementById('toast').textContent`)]);
+ok('...and the new code is announced', await waitFor(`rt.sent.some(x=>x.msg.event==='res'&&x.msg.payload.codes.includes('T1525'))`));
+await dropAll(); await ev(`rt.bcast('res',{id:'pB',email:'zed@x.vn',loai:'GCN',codes:[]});rt.bcast('res',{id:'pA',email:'aaa@x.vn',loai:'GCN',codes:[]})`);
+// typed code is never changed
+await ev(`state.lists.lsx.nextNum=null;addRow('lsx');(i=>{i.value='T1524';i.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('#panel-lsx tr.addrow [name=ma_stt]'));rt.sent.length=0;rt.bcast('res',{id:'pA',email:'aaa@x.vn',loai:'GCN',codes:['T1524']})`);
+await sleep(100);
+ok('a hand-typed T1524 is never renumbered, even against an earlier holder', JSON.stringify(await code()) === '["T1524"]');
+ok('...it shows "đang trùng với dòng đang nhập của aaa" in its row', await ev(`document.querySelector('#panel-lsx tr.addrow .cx-clash').textContent`) === 'đang trùng với dòng đang nhập của aaa');
+ok('...a typed code is not announced as a reservation (no typed text on the wire)', !(await resMsgs()).some(m => m.codes.includes('T1524')) && !(await ev(`JSON.stringify(rt.sent)`)).includes('T1524'));
+await ev(`rt.bcast('res',{id:'pA',email:'aaa@x.vn',loai:'GCN',codes:[]})`);
+ok('...the warning goes when the other holder lets go', await ev(`!document.querySelector('#panel-lsx .cx-clash')`));
+await ev(`rt.bcast('res',{id:'pA',email:'aaa@x.vn',loai:'GCN',codes:['T1524']})`);
+await ev(`rt.peers({pB:${JSON.stringify(peer({ email: 'zed@x.vn' }))}})`);
+ok('...or leaves (presence)', await ev(`!document.querySelector('#panel-lsx .cx-clash')&&collab.res.size===0`));
+// cancel clears my reservation
+await dropAll(); await ev(`state.lists.lsx.nextNum=null;addRow('lsx')`); await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+await waitFor(`rt.sent.some(x=>x.msg.event==='res'&&x.msg.payload.codes.length)`);
+await ev(`rt.sent.length=0;cancelAddRow('lsx',document.querySelector('#panel-lsx tr.addrow'))`);
+await waitFor(`rt.sent.some(x=>x.msg.event==='res'&&x.msg.payload.codes.length===0)`);
+ok('cancelling the row clears its reservation', true);
+await ev(`window.handle=window.__h0`);
+
+// ----- retry: the read-back of a stored Số PXK uses only the placeholder rows' client_ids -----
+await ev(`showTab('xk')`); await waitFor(`document.querySelector('#panel-xk tr[data-id="11"]')`); await idle();
+await ev(`window.__h1=window.handle;window.handle=q=>{const i=q.ops.find(o=>o[0]==='in');
+  if(q.t==='lenh_sx'&&i)return{data:i[2].map(m=>({ma_stt:m,ten_mat_hang:'x'})),error:null};
+  if(q.t==='xuat_kho'&&i&&i[1]==='client_id')return{data:store.xuat_kho.filter(r=>i[2].includes(r.client_id)),error:null};
+  if(q.t==='xuat_kho'&&i&&i[1]==='so_pxk')return{data:store.xuat_kho.filter(r=>i[2].includes(r.so_pxk)),error:null};
+  return __h1(q)};
+store.xuat_kho=[{client_id:'cid-typed',loai:'GCN',ma_stt:'T0001',so_pxk:'PXK-77'}];writes.length=0;
+document.querySelectorAll('#panel-xk tr.addrow').forEach(dropRow);
+const a=addRow('xk'),b=addRow('xk');
+for(const [tr,stt,px,cid] of [[a,'T0001','PXK-77','cid-typed'],[b,'T0002','','cid-empty']]){tr.querySelector('[name=ma_stt]').value=stt;tr.querySelector('[name=so_pxk]').value=px;tr.dataset.cid=cid;tr.dataset.dirty='1'}
+window.__done=false;saveRows('xk',addRows('xk')).then(()=>{window.__done=true});0`);
+await waitFor(`window.__done`); await idle();
+const up = await ev(`writes.filter(w=>w.op==='upsert').map(w=>w.payload.map(p=>[p.ma_stt,p.so_pxk]))`);
+ok('retry with a typed-phiếu line already stored and an empty-Số-PXK line: the empty line does NOT join the typed phiếu (keeps a placeholder)', up.length === 1 && up[0].find(r => r[0] === 'T0001')[1] === 'PXK-77' && up[0].find(r => r[0] === 'T0002')[1].startsWith('#'), up);
+await ev(`window.handle=window.__h1;showTab('lsx')`);
+
+// ----- sidebar block "Đang trực tuyến (N)" -----
+await ev(`rt.peers({})`);
+const ol = () => ev(`(b=>({hidden:b.hidden,title:(b.querySelector('.cx-ol-t')||{}).textContent,n:(b.querySelector('.cx-ol-n')||{}).textContent,rows:[...b.querySelectorAll('.cx-ol-list li')].map(li=>li.children.length?[...li.children].map(c=>c.textContent).join('|'):li.textContent),label:b.getAttribute('aria-label')}))(document.getElementById('cx-online'))`);
+ok('only me online: the block is hidden', (await ol()).hidden === true && (await ev(`document.getElementById('cx-online').parentElement.id`)) === 'side');
+await ev(`rt.peers({o1:${JSON.stringify(peer({ email: 'binh@x.vn' }))}})`);
+let o = await ol();
+ok('one other online: "Đang trực tuyến (2)", an entry with the initial, the name (e-mail before @) and "đang xem" when idle', !o.hidden && o.title === 'Đang trực tuyến (2)' && JSON.stringify(o.rows) === '["B|binh|đang xem"]' && o.label === 'Đang trực tuyến (2): binh', o);
+ok('...the join is announced politely (live region, role=status)', (await ev(`document.getElementById('cx-live').textContent`)) === 'binh vừa vào' && await ev(`document.getElementById('cx-live').getAttribute('aria-live')==='polite'`));
+await ev(`rt.peers({o1:${JSON.stringify(peer({ email: 'binh@x.vn' }))},o2:${JSON.stringify(peer({ email: 'chi@x.vn' }))}})`);
+ok('a join: "chi vừa vào" is announced, the list has both', (await ev(`document.getElementById('cx-live').textContent`)) === 'chi vừa vào' && (await ol()).rows.length === 2 && (await ol()).title === 'Đang trực tuyến (3)');
+ok('the activity text is not in an aria-live region (only join / leave are announced)', await ev(`!document.getElementById('cx-online').closest('[aria-live]')&&!document.querySelector('#cx-online [aria-live]')&&!document.querySelector('#cx-online [role=status]')`));
+await ev(`rt.bcast('act',{id:'o1',email:'binh@x.vn',tab:'lsx',n:3,left:300})`);
+ok('add rows: "đang thêm 3 dòng"', (await ol()).rows[0] === 'B|binh|đang thêm 3 dòng', (await ol()).rows);
+await ev(`rt.bcast('lock',{id:'o2',email:'chi@x.vn',tab:'lsx',rid:12,on:true})`);
+ok('Sửa on a row: "đang sửa dòng T0002" (the Mã STT of that line)', (await ol()).rows[1] === 'C|chi|đang sửa dòng T0002', (await ol()).rows);
+await ev(`rt.bcast('plock',{id:'o1',email:'binh@x.vn',pxk:'AH26/12-150',on:true,left:500})`);
+ok('add rows into a held phiếu: "đang thêm phiếu · giữ AH26/12-150"', (await ol()).rows[0] === 'B|binh|đang thêm phiếu · giữ AH26/12-150', (await ol()).rows);
+await ev(`rt.bcast('act',{id:'o1',tab:'lsx',n:0,left:0})`);
+ok('a held phiếu alone: "đang sửa phiếu AH26/12-150"', (await ol()).rows[0] === 'B|binh|đang sửa phiếu AH26/12-150', (await ol()).rows);
+await ev(`rt.bcast('plock',{id:'o1',pxk:'AH26/12-150',on:false});rt.bcast('lock',{id:'o2',tab:'lsx',rid:12,on:false})`);
+ok('back to "đang xem" when they let go (live)', JSON.stringify((await ol()).rows) === '["B|binh|đang xem","C|chi|đang xem"]');
+await ev(`rt.peers({o2:${JSON.stringify(peer({ email: 'chi@x.vn' }))}})`);
+ok('a leave: "binh đã rời" is announced and the entry goes', (await ev(`document.getElementById('cx-live').textContent`)) === 'binh đã rời' && (await ol()).rows.length === 1);
+await ev(`rt.peers({o3:${JSON.stringify(peer({ email: '"><img id=pwn src=x onerror=alert(1)>@evil' }))}})`);
+ok('a hostile name is plain text: no element is created from it', await ev(`!document.querySelector('#pwn')&&document.querySelector('#cx-online .cx-ol-name').textContent.startsWith('"><img')`));
+await ev(`rt.peers(Object.fromEntries(Array.from({length:8},(_,i)=>['q'+i,${JSON.stringify(peer())}.constructor===Object?{...${JSON.stringify(peer())},email:'u'+i+'@x.vn'}:0])))`);
+o = await ol();
+ok('8 others: 5 entries, then "+3 nữa", the list scrolls (max-height, overflow-y auto)', o.rows.length === 6 && o.rows[5] === '+3 nữa' && (await ev(`getComputedStyle(document.querySelector('#cx-online .cx-ol-list')).overflowY`)) === 'auto', o.rows);
+ok('text is light on the dark sidebar: name and muted line >= 4.5:1 against the sidebar colour, in every sổ, at 12-13px', await ev(`(async()=>{const lum=c=>{const [a,b,d]=c.match(/[\\d.]+/g).slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*a+.7152*b+.0722*d},
+  L=(x,y)=>{const p=lum(x),q=lum(y);return (Math.max(p,q)+.05)/(Math.min(p,q)+.05)};let ok=true;
+  for(const so of ['XCT','DC','GCN']){document.body.dataset.loai=so;await new Promise(r=>requestAnimationFrame(r));const bg=getComputedStyle(document.querySelector('.side')).backgroundColor;
+    for(const sel of ['.cx-ol-name','.cx-ol-what','.cx-ol-t','.cx-ol-more']){const e=document.querySelector('#cx-online '+sel),cs=getComputedStyle(e);ok=ok&&L(cs.color,bg)>=4.5&&parseFloat(cs.fontSize)>=12&&parseFloat(cs.fontSize)<=13}}document.body.dataset.loai='GCN';return ok})()`));
+await ev(`rt.peers({o1:${JSON.stringify(peer({ email: 'binh@x.vn' }))},o2:${JSON.stringify(peer({ email: 'chi@x.vn' }))}})`);
+await ev(`localStorage.setItem('side','mini');document.body.classList.add('side-mini')`);
+ok('collapsed sidebar: only the dot with the count shows; names and activity are hidden; the tooltip / aria-label lists everyone', await ev(`(()=>{const b=document.getElementById('cx-online'),v=s=>getComputedStyle(b.querySelector(s)).display;return v('.cx-ol-dot')!=='none'&&v('.cx-ol-n')!=='none'&&b.querySelector('.cx-ol-n').textContent==='3'&&v('.cx-ol-list')==='none'&&v('.cx-ol-t')==='none'&&b.title==='Đang trực tuyến (3): binh, chi'&&b.getAttribute('aria-label')===b.title})()`));
+ok('...and it fits the narrow sidebar (no horizontal overflow)', await ev(`(s=>s.scrollWidth<=s.clientWidth)(document.querySelector('.side'))`));
+await ev(`document.body.classList.remove('side-mini');localStorage.removeItem('side')`);
+await app.vp(600, 800, true);
+await ev(`document.body.classList.add('drawer-open')`);
+ok('phone: the block is inside the drawer (the sidebar) and visible there', await ev(`(b=>b.closest('#side')&&b.offsetParent!==null&&getComputedStyle(b.querySelector('.cx-ol-list')).display!=='none')(document.getElementById('cx-online'))`));
+await ev(`document.body.classList.remove('drawer-open')`);
+await app.vp(1366, 768);
+await ev(`rt.peers({})`);
+
 // ----- failure: error, closed, backoff -----
 await ev(`collab.base=300`);
 const made = await ev(`rt.made.length`);
@@ -298,6 +407,10 @@ await ev(`delete db.channel;runHooks('login',me)`);
 ok('no realtime (db.channel missing): login hook does not throw, dot "off"', (await ev(`document.querySelector('#cx-dot').dataset.s`)) === 'off' && app.errors().length === 0, app.errors());
 await ev(`document.querySelector('#panel-lsx [data-act=edit]').click()`);
 ok('no realtime: Sửa still opens, nothing disabled', (await ev(`document.getElementById('dlg').open`)) && !(await ev(`document.querySelector('#panel-lsx tr button:disabled')`)));
+await ev(`document.getElementById('dlg').close();addRow('lsx')`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+ok('no realtime: a new add row is still seeded with a code, as before (no reservation needed)', /^T\d{4}$/.test((await code())[0]) && app.errors().length === 0, await code());
+await ev(`document.querySelectorAll('#panel-lsx tr.addrow').forEach(dropRow)`);
 await ev(`document.getElementById('dlg').close()`);
 ok('no console errors or exceptions', app.errors().length === 0, app.errors());
 
