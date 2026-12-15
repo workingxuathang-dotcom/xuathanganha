@@ -1,232 +1,392 @@
-// Báo cáo > Tổng quan (dashboard) with a fake db and the REAL Chart.js 4.5.1 from the CDN (SRI checked by the browser),
-// then the same with Chart.js blocked. Chart checks read the live Chart.instances (configs, datasets, colours). (was harness11)
+// Báo cáo > Tổng quan, the dark dashboard (SVG / CSS, no chart library) with a fake db built from one list of export lines. (was harness11)
+import fs from 'node:fs';
 import { openApp, ok, done } from './cdp.mjs';
 
-// ---------- the data (also the expectations) ----------
-const CUR = 2026, PRV = CUR - 1, PRV_DEN = '2025-12-14', VS = ' so với cùng kỳ ' + PRV, // N is this year: compared with the same period of N-1
-  SOS = ['XCT', 'DC', 'GCN'];
-const K = a => a.map(v => v * 1000 + (v ? 0.25 : 0));
-const MON = { XCT: K([0, 0, 120, 340, 260, 410, 380, 520, 610, 700, 880, 950]), DC: K([50, 60, 0, 80, 90, 40, 30, 20, 60, 70, 80, 90]), GCN: K([300, 280, 260, 310, 400, 420, 380, 360, 390, 410, 450, 500]) };
-const MONP = { XCT: K([100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]), DC: K([90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90]), GCN: K([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) };
-const PHN = { XCT: 812, DC: 301, GCN: 1025 }, PHP = { XCT: 700, DC: 350, GCN: 0 };
-const TH = Array.from({ length: 18 }, (_, i) => { const l = 100000 * (18 - i) + 0.5, x = i % 4 ? Math.round(l * 0.8 * 100) / 100 : l;
-  return { loai: SOS[i % 3], ma_ct: 'CT-' + String(i + 1).padStart(3, '0'), ten_ct: 'Công trình ' + (i + 1), so_dong: 10 + i, kl_lenh: l, kl_xuat: x }; });
-TH.push({ loai: 'XCT', ma_ct: 'CT-003', ten_ct: 'Công trình 3', so_dong: 2, kl_lenh: 5000, kl_xuat: 5000 }); // CT-003 in GCN and XCT
-TH.push({ loai: 'DC', ma_ct: 'CT-099', ten_ct: 'Chưa có lệnh', so_dong: 1, kl_lenh: 0, kl_xuat: 0 }); // no order: % —
-const CTN = Array.from({ length: 16 }, (_, i) => ({ loai: SOS[i % 3], nhom: 'CT-' + String(i + 1).padStart(3, '0'), ten: 'Công trình ' + (i + 1), kl: 40000 * (17 - i) + 0.5 }));
-const LHX = [['XCT', 'XUẤT CÔNG TRÌNH', 900000], ['XCT', 'XUẤT BẢO HÀNH', 120000], ['XCT', 'XUẤT MẪU', 80000], ['XCT', 'XUẤT SỬA CHỮA', 60000], ['XCT', 'XUẤT KHÁC 1', 40000],
-  ['DC', 'XUẤT ĐIỀU CHUYỂN', 500000], ['DC', 'ĐIỀU CHUYỂN NỘI BỘ', 70000], ['DC', 'TRẢ KHO', 30000],
-  ['GCN', 'XUẤT GIA CÔNG NGOÀI', 700000], ['GCN', 'GIA CÔNG LẠI', 50000], ['GCN', 'XUẤT HỦY', 20000], ['GCN', 'XUẤT KHÁC 2', 10000]];
+// ---------- the data: one list of export lines; the fake db and the expectations both read it ----------
+const CUR = 2026, PRV = CUR - 1, TODAY = '2026-12-14', SOS = ['XCT', 'DC', 'GCN'];
+const L = [];
+const add = (loai, d, pxk, ct, lhx, kl, ten) => L.push({ loai, d, pxk, ct, ten: ten || 'Công trình ' + ct, lhx, kl });
+for (let m = 1; m <= 12; m++) {
+  const M = String(m).padStart(2, '0');
+  add('GCN', `2026-${M}-10`, `G${m}a`, 'CT-' + (m % 3 + 1), 'XUẤT GIA CÔNG NGOÀI', 30000 + m * 1000);
+  add('GCN', `2026-${M}-11`, `G${m}b`, 'CT-1', 'GIA CÔNG LẠI', 500 + m);
+  add('DC', `2026-${M}-05`, `D${m}`, 'CT-5', 'XUẤT ĐIỀU CHUYỂN', 20000 + m * 500);
+}
+add('XCT', '2026-03-03', 'X1', 'CT-A', 'XUẤT CÔNG TRÌNH', 4000);
+add('XCT', '2026-11-30', 'X4', 'CT-A', 'XUẤT CÔNG TRÌNH', 1000);
+add('XCT', '2026-12-08', 'X2', 'CT-B', 'XUẤT CÔNG TRÌNH', 2500);
+add('XCT', '2026-12-08', 'X3', 'CT-A', 'XUẤT BẢO HÀNH', 250.5);
+add('XCT', '2026-12-12', 'X5', 'CT-X', 'XUẤT CÔNG TRÌNH', 9000, '<b>Độc</b> & "q"'); // markup in a name must stay text
+add('GCN', '2025-12-05', 'G25a', 'CT-1', 'XUẤT GIA CÔNG NGOÀI', 40000);
+add('GCN', '2025-12-20', 'G25b', 'CT-1', 'XUẤT GIA CÔNG NGOÀI', 7000); // after 14/12: in the year 2025, not in the same period
+add('GCN', '2025-06-15', 'G25c', 'CT-2', 'XUẤT GIA CÔNG NGOÀI', 12345.5);
+add('XCT', '2025-12-02', 'X25', 'CT-A', 'XUẤT CÔNG TRÌNH', 5000);
+add('GCN', null, 'G-U1', 'CT-1', 'XUẤT GIA CÔNG NGOÀI', 300); add('GCN', null, 'G-U2', 'CT-1', 'XUẤT GIA CÔNG NGOÀI', 250); add('XCT', null, 'X-U', 'CT-A', 'XUẤT CÔNG TRÌNH', 150);
+const LENH_X = 1.25;
+// kl_lenh = 1.25 x what was exported: 80 % done
 const S = a => a.reduce((t, v) => t + v, 0);
-const NF = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }), PCT = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
-const CHG = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-const NAME = { XCT: 'Xuất công trình', DC: 'Điều chuyển', GCN: 'Gia công ngoài' }, HUE = { XCT: '#2f6db0', DC: '#b8620f', GCN: '#1a8a6e' };
-const DATA = { SOS, CUR, MON, MONP, PHN, PHP, TH, CTN, LHX };
+const allDone = S(L.map(x => x.kl)); // every line, dated or not: what 'tong' counts
 
-const INIT = `window.rpcLog=[];window.cfg={delay:null,prev:false,err:false};sessionStorage.removeItem('bc');
-const D=${JSON.stringify(DATA)}, S=a=>a.reduce((t,v)=>t+v,0);
+// ---------- expectations, straight from the lines ----------
+const dated = (a, b, loai) => L.filter(x => x.d && x.d >= a && x.d <= b && (!loai || x.loai === loai));
+const kl = (a, b, loai) => S(dated(a, b, loai).map(x => x.kl));
+const ph = (a, b, loai) => new Set(dated(a, b, loai).map(x => x.loai + '|' + x.pxk)).size;
+const NFT = [0, 1, 2].map(d => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const PCT = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 }), INT = new Intl.NumberFormat('vi-VN');
+const tn = k => { const t = k / 1000; return NFT[t >= 100 ? 0 : t >= 10 ? 1 : 2].format(t); };
+const T = k => tn(k) + ' tấn';
+const addD = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const arrow = r => r == null ? '— chưa có số liệu để so sánh' : r > 0 ? '▲tăng ' + PCT.format(r) : '▼giảm ' + PCT.format(-r);
+const delta = (a, b) => b > 0 ? a / b - 1 : null;
+const SO_NAME = { XCT: 'Xuất công trình', DC: 'Điều chuyển', GCN: 'Gia công ngoài' }, COLOUR = { XCT: '#5b8cff', DC: '#e76624', GCN: '#00a888' };
+const YS = CUR + '-01-01', YE = CUR + '-12-31';
+
+const INIT = `window.rpcLog=[];window.cfg={delay:null,err:false,lines:null};sessionStorage.removeItem('bc');window.openCalls=[];
+const LINES=${JSON.stringify(L)}, LENH_X=${LENH_X}, S=a=>a.reduce((t,v)=>t+v,0);
 window.handle=function(q){ if(!q.t.startsWith('rpc:'))return{data:[],error:null,count:0};
-  const a=q.args||{},f=q.t.slice(4),r=q.ops.find(o=>o[0]==='range');rpcLog.push({f,args:JSON.parse(JSON.stringify(a))});
+  const a=q.args||{},f=q.t.slice(4),r=q.ops.find(o=>o[0]==='range');rpcLog.push({f,args:JSON.parse(JSON.stringify(a)),range:r?[r[1],r[2]]:null});
   if(cfg.err)return{data:null,error:{message:'boom'}};
-  const sos=a.p_loai==null?D.SOS:[a.p_loai];let all=[];
-  if(f==='bc_tinh_hinh'){const s=D.TH.filter(x=>sos.includes(x.loai)&&(a.p_ma_ct==null||x.ma_ct===a.p_ma_ct));
-    const agg=rs=>({so_dong:S(rs.map(x=>x.so_dong)),kl_lenh:String(S(rs.map(x=>x.kl_lenh))),kl_xuat:String(S(rs.map(x=>x.kl_xuat))),kl_con:String(S(rs.map(x=>x.kl_lenh-x.kl_xuat)))});
-    if(a.p_nhom==='tong')all=[{loai:null,ma_ct:null,ten_ct:null,...agg(s)}];
-    else if(a.p_nhom==='ct'){const g={};s.forEach(x=>(g[x.ma_ct]=g[x.ma_ct]||[]).push(x));all=Object.keys(g).sort().map(k=>({loai:[...new Set(g[k].map(x=>x.loai))].sort().join(', '),ma_ct:k,ten_ct:g[k][0].ten_ct,hang_muc:null,ma_stt:null,...agg(g[k])}));}
-    else all=s.map(x=>({loai:x.loai,ma_ct:x.ma_ct,ten_ct:x.ten_ct,hang_muc:'H',ma_stt:'T-'+x.ma_ct,ten_mat_hang:'M',quy_cach:'Q',dvt:'Tấm',sl_lenh:'1',sl_bg:'1',sl_xuat:'1',sl_con:'0',...agg([x]),so_dong:1}));}
-  else if(f==='bc_theo_thang'){const M=a.p_nam===D.CUR?D.MON:a.p_nam===D.CUR-1&&cfg.prev?D.MONP:null;
-    all=Array.from({length:12},(_,i)=>{const kl=M?S(sos.map(s=>M[s][i])):0;return{thang:i+1,so_phieu:kl?3:0,so_dong:kl?9:0,sl:String(kl/100),kl:String(kl)}});}
-  else if(f==='bc_xuat_theo_ngay'){const y=+String(a.p_tu).slice(0,4),M=y===D.CUR?D.MON:y===D.CUR-1&&cfg.prev?D.MONP:null,P=y===D.CUR?D.PHN:y===D.CUR-1&&cfg.prev?D.PHP:null;
-    if(a.p_nhom==='so')all=M?sos.map(s=>({nhom:s,ten:null,so_phieu:P[s],so_dong:5,sl:'10',kl:String(S(M[s]))})).filter(x=>+x.kl>0||x.so_phieu>0):[];
-    else if(a.p_nhom==='ct')all=y===D.CUR?D.CTN.filter(x=>sos.includes(x.loai)).map(x=>({nhom:x.nhom,ten:x.ten,so_phieu:2,so_dong:4,sl:'8',kl:String(x.kl)})).sort((p,q)=>q.kl-p.kl):[];
-    else if(a.p_nhom==='lhx'){const g={};if(y===D.CUR)D.LHX.filter(x=>sos.includes(x[0])).forEach(([s,n,k])=>{g[n]=(g[n]||0)+k});all=Object.keys(g).map(n=>({nhom:n,ten:null,so_phieu:1,so_dong:1,sl:'1',kl:String(g[n])})).sort((p,q)=>q.kl-p.kl);}
-    else all=[];}
-  else if(f==='bc_phieu')all=[];
+  const lines=cfg.lines||LINES;
+  const rows=lines.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&(a.p_tu==null||(x.d!=null&&x.d>=a.p_tu))&&(a.p_den==null||(x.d!=null&&x.d<=a.p_den)));
+  const grp=(key,tenOf)=>{const g=new Map();rows.forEach(x=>{const k=key(x);if(!g.has(k))g.set(k,[]);g.get(k).push(x)});
+    return[...g].map(([k,xs])=>({nhom:k,ten:tenOf?xs[0].ten:null,so_phieu:new Set(xs.map(x=>x.loai+'|'+x.pxk)).size,so_dong:xs.length,sl:String(xs.length),kl:String(S(xs.map(x=>x.kl)))}))};
+  let all=[];
+  if(f==='bc_xuat_theo_ngay'){
+    if(a.p_nhom==='ngay')all=grp(x=>x.d).sort((p,q)=>p.nhom===q.nhom?0:p.nhom==null?1:q.nhom==null?-1:p.nhom<q.nhom?-1:1);
+    else if(a.p_nhom==='so')all=grp(x=>x.loai).sort((p,q)=>q.kl-p.kl);
+    else if(a.p_nhom==='lhx')all=grp(x=>x.lhx).sort((p,q)=>q.kl-p.kl);
+    else all=grp(x=>x.ct,true).sort((p,q)=>q.kl-p.kl);}
+  else if(f==='bc_tinh_hinh'&&a.p_nhom==='tong'){const x=S(rows.map(r=>r.kl)),l=x*LENH_X;all=rows.length?[{loai:null,ma_ct:null,ten_ct:null,so_dong:rows.length,kl_lenh:String(l),kl_xuat:String(x),kl_con:String(l-x)}]:[];}
+  else if(f==='bc_phieu'){const g=new Map();rows.filter(x=>x.pxk).forEach(x=>{const k=x.loai+'|'+x.pxk;if(!g.has(k))g.set(k,[]);g.get(k).push(x)});
+    all=[...g.values()].map(xs=>({loai:xs[0].loai,so_pxk:xs[0].pxk,ngay_xk:xs[0].d,tham_chieu:null,ma_ct:xs[0].ct,ten_ct:xs[0].ten,loai_hinh_xuat:xs[0].lhx,so_dong:xs.length,sl:'1',kl:String(S(xs.map(x=>x.kl)))}))
+      .sort((p,q)=>(q.ngay_xk||'').localeCompare(p.ngay_xk||'')||q.so_pxk.localeCompare(p.so_pxk));}
   all=JSON.parse(JSON.stringify(all));return{data:r?all.slice(r[1],r[2]+1):all,error:null,count:q.opts&&q.opts.count?all.length:null};};
 `;
 
 const X = '#panel-baocao', DSH = X + ' .dash';
 const setVal = (sel, v) => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-const kpis = () => ev(`[...document.querySelectorAll('${DSH} .kcard')].map(c=>({dt:c.querySelector('dt').textContent,kv:c.querySelector('.kv').textContent,sub:c.querySelector('.sub,.chg').textContent,cls:c.querySelector('.sub,.chg').className}))`);
-const charts = () => ev(`typeof Chart==='undefined'?null:Object.values(Chart.instances).map(c=>({id:c.canvas.id,type:c.config.type,labels:c.data.labels,
-  ds:c.data.datasets.map(d=>({label:d.label,type:d.type||null,data:d.data,bg:d.backgroundColor})),stacked:!!c.options.scales?.y?.stacked,legend:c.options.plugins?.legend?.display!==false,
-  role:c.canvas.getAttribute('role'),aria:c.canvas.getAttribute('aria-label'),h:Math.round(c.canvas.parentElement.getBoundingClientRect().height)}))`);
-const byId = (cs, i) => cs && cs.find(c => c.id === i);
+const txt = sel => ev(`document.querySelector(${JSON.stringify(DSH + ' ' + sel)}).textContent`);
+const html = sel => ev(`document.querySelector(${JSON.stringify(DSH + ' ' + sel)}).innerHTML`);
+const count = sel => ev(`document.querySelectorAll(${JSON.stringify(DSH + ' ' + sel)}).length`);
 const sinceLog = n => ev(`rpcLog.slice(${n})`);
 const nLog = () => ev(`rpcLog.length`);
 const status = () => ev(`document.querySelector('${X} .status').textContent`);
-const near = (a, b) => Math.abs(a - b) < 0.01;
+const labels = () => ev(`[...document.querySelectorAll('${DSH} .dk-hit')].map(b=>b.getAttribute('aria-label'))`);
+const sel = () => ev(`[...document.querySelectorAll('${DSH} .dk-hit')].findIndex(b=>b.getAttribute('aria-checked')==='true')`);
+const hero = () => ev(`(()=>{const d=document.querySelector('${DSH}');return{cap:d.querySelector('.dk-cap').textContent,big:d.querySelector('.dk-big').textContent,pill:d.querySelector('.dk-pillbox').textContent,vs:d.querySelector('.dk-vs').textContent}})()`);
+const stat = () => ev(`(()=>{const s=document.querySelector('${DSH} .dk-stat');return{day:s.querySelector('.dk-l').textContent,k:s.querySelector('.dk-k').textContent,pill:(s.querySelector('.dk-pill')||{}).textContent,note:s.querySelector('.dk-r .dk-l').textContent}})()`);
+const slicesNow = () => ev(`[...document.querySelectorAll('${DSH} .dk-slice')].map(p=>[p.dataset.k,p.getAttribute('stroke'),p.getAttribute('opacity')])`);
+const legend = () => ev(`[...document.querySelectorAll('${DSH} .dk-legend button')].map(b=>[b.querySelector('.nm').textContent,b.querySelector('.pc').textContent,b.querySelector('i').style.backgroundColor])`);
+const hex = c => '#' + c.match(/\d+/g).map(n => (+n).toString(16).padStart(2, '0')).join('');
+const tip = () => ev(`(()=>{const t=document.querySelector('${DSH} .dk-tip');return t.hidden?null:t.innerText})()`);
 
 const app = await openApp({ fake: INIT });
-const { ev, send, click, mouse, copy, idle, shot, vp, noScroll } = app;
+const { ev, send, click, idle, shot, vp, noScroll, key } = app;
 
-ok('Chart.js 4.5.1 loaded (the vendored copy, served for the CDN URL) with its SRI hash', await ev(`typeof Chart==='function'&&Chart.version==='4.5.1'&&document.querySelector('script[src*="chart.umd"]').integrity==='sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ'`));
+// ---------- the report picker, the shared filters ----------
 let n0 = await nLog();
+ok('no chart library any more: no Chart.js script tag, no global Chart', await ev(`typeof Chart==='undefined'&&!document.querySelector('script[src*="chart"]')`));
 await click('#tab-baocao'); await idle();
 ok('Tổng quan is the first report and the default; the dashboard is shown, the report body hidden', await ev(`(()=>{const r=[...document.querySelectorAll('${X} input[name=bc]')];return r[0].value==='dash'&&r[0].checked&&r[0].nextElementSibling.textContent==='Tổng quan'&&!document.querySelector('${DSH}').hidden&&document.querySelector('${X} .bc-body').hidden&&!document.querySelector('${X} .toolbar[data-rep=dash]').hidden})()`));
-ok('filter row: the shared Sổ select first, then Năm (this year) with ‹ ›', await ev(`(()=>{const t=document.querySelector('${X} .toolbar[data-rep=dash]');return t.firstElementChild.querySelector('#bc-loai')&&t.querySelector('[name=nam]').value==='${CUR}'&&t.querySelectorAll('[data-act=yr]').length===2&&getComputedStyle(document.querySelector('.topbar .so')).display==='none'})()`));
-// ----- RPC args, Tất cả -----
-const sig = l => l.map(x => x.f + ' ' + JSON.stringify(Object.fromEntries(Object.entries(x.args).filter(([k]) => ['p_loai', 'p_nhom', 'p_nam', 'p_tu', 'p_den', 'p_ma_ct'].includes(k)))))
-  .sort();
-const want = (loai, months) => [
-  ...['tong', 'ct'].map(n => 'bc_tinh_hinh ' + JSON.stringify({ p_loai: loai, p_nhom: n, p_ma_ct: null })),
-  ...months.map(s => 'bc_theo_thang ' + JSON.stringify({ p_loai: s, p_nam: CUR })), 'bc_theo_thang ' + JSON.stringify({ p_loai: loai, p_nam: PRV }),
-  ...[[CUR, 'so'], [PRV, 'so'], [CUR, 'ct'], [CUR, 'lhx']].map(([y, n]) => 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: y + '-01-01', p_den: y === PRV ? PRV_DEN : y + '-12-31', p_nhom: n }))].sort();
+ok('filter row: the shared Sổ select first, then Năm (this year) with ‹ ›; the header sổ stays hidden', await ev(`(()=>{const t=document.querySelector('${X} .toolbar[data-rep=dash]');return t.firstElementChild.querySelector('#bc-loai')&&t.querySelector('[name=nam]').value==='${CUR}'&&t.querySelectorAll('[data-act=yr]').length===2&&getComputedStyle(document.querySelector('.topbar .so')).display==='none'})()`));
+ok('the dashboard is the dark box; the rest of the page stays light', await ev(`getComputedStyle(document.querySelector('${DSH}')).backgroundColor==='rgb(42, 45, 94)'&&/radial-gradient.*linear-gradient/.test(getComputedStyle(document.querySelector('${DSH}')).backgroundImage)&&(()=>{for(const e of [document.body,document.documentElement]){const c=getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);if(c[3]!==0)return c[0]>200&&c[1]>200}return true})()&&getComputedStyle(document.querySelector('${X} .toolbar[data-rep=dash]')).backgroundColor!=='rgb(42, 45, 94)'`));
+// every rule of dash.css is scoped under .dash
+const css = fs.readFileSync(new URL('../web/dash.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const sels = [...css.matchAll(/(?:^|[{}])\s*([^{}]+)\{/g)].map(m => m[1].trim()).filter(s => !s.startsWith('@'));
+const loose = sels.flatMap(s => s.split(',').map(x => x.trim())).filter(x => !x.startsWith('.dash'));
+ok('dash.css: every selector starts with .dash (nothing leaks into the light app)', sels.length > 80 && !loose.length, loose);
+
+// ---------- RPC arguments ----------
+const sig = l => l.map(x => x.f + ' ' + JSON.stringify(Object.fromEntries(Object.entries(x.args).filter(([k]) => ['p_loai', 'p_nhom', 'p_tu', 'p_den', 'p_ma_ct'].includes(k))))).sort();
+const D30 = [addD(TODAY, -29), TODAY], D60 = [addD(TODAY, -59), addD(TODAY, -30)];
+const want = loai => [
+  'bc_tinh_hinh ' + JSON.stringify({ p_loai: loai, p_nhom: 'tong', p_ma_ct: null }),
+  'bc_phieu ' + JSON.stringify({ p_loai: loai, p_tu: null, p_den: null }),
+  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: null, p_den: null, p_nhom: 'ngay' }),
+  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: null, p_tu: YS, p_den: YE, p_nhom: 'so' }), // the donut shows all 3 sổ whatever the filter
+  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: YS, p_den: YE, p_nhom: 'ct' }),
+  ...(loai ? [loai] : SOS).map(s => 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: s, p_tu: YS, p_den: YE, p_nhom: 'lhx' })),
+  ...[D30, D60].map(([a, b]) => 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: a, p_den: b, p_nhom: 'ct' }))].sort();
 let got = sig(await sinceLog(n0));
-ok('Tất cả: one parallel set of calls, p_loai null; months per sổ (XCT, DC, GCN) for year N, the total for N-1', JSON.stringify(got) === JSON.stringify(want(null, SOS)), got);
-// ----- KPIs, Tất cả, last year empty -----
-const L = S(TH.map(x => x.kl_lenh)), Xu = S(TH.map(x => x.kl_xuat)), klN = S(SOS.map(s => S(MON[s]))), phN = S(SOS.map(s => PHN[s]));
-let k = await kpis();
-ok('KPI cards: Tổng KL lệnh, KL đã xuất + % đã xuất, KL xuất năm N, Số phiếu năm N (real text)', JSON.stringify(k.map(x => [x.dt, x.kv])) === JSON.stringify([['Tổng KL lệnh', NF.format(L)], ['KL đã xuất', NF.format(Xu)], ['KL xuất năm ' + CUR, NF.format(klN)], ['Số phiếu xuất năm ' + CUR, NF.format(phN)]]) &&
-  k[1].sub === PCT.format(Math.min(Xu / L, .999)) + ' đã xuất' && await ev(`document.querySelector('${DSH} .dash-kpis').tagName==='DL'&&!document.querySelector('${DSH}').closest('[aria-hidden]')`), k);
-ok('last year empty: change lines say "— (năm N-1: 0)", no Infinity / NaN, no colour', k[2].sub === '— (cùng kỳ ' + PRV + ': 0)' && k[3].sub === '— (cùng kỳ ' + PRV + ': 0)' && k[2].cls === 'chg' && !/Infinity|NaN/.test(JSON.stringify(k)), [k[2], k[3]]);
-// ----- charts, Tất cả -----
-let cs = await charts();
-const thang = byId(cs, 'dc-thang'), so = byId(cs, 'dc-so'), ctc = byId(cs, 'dc-ct'), lh = byId(cs, 'dc-lhx');
-ok('4 charts, each canvas role=img with a summary', cs.length === 4 && cs.every(c => c.role === 'img' && c.aria.length > 30), cs.map(c => [c.id, c.aria]));
-ok('months: stacked bars, 3 series = the 3 sổ in their colours, legend on, no last-year line (it is empty)', thang.type === 'bar' && thang.stacked && thang.ds.length === 3 && thang.legend &&
-  JSON.stringify(thang.ds.map(d => [d.label, d.bg])) === JSON.stringify(SOS.map(s => [NAME[s], HUE[s]])) && SOS.every((s, i) => JSON.stringify(thang.ds[i].data) === JSON.stringify(MON[s])) &&
-  JSON.stringify(thang.labels) === JSON.stringify(Array.from({ length: 12 }, (_, i) => 'T' + (i + 1))), thang.ds.map(d => d.label));
-ok('months summary names the peak month (T12)', /Cao nhất tháng 12: /.test(thang.aria) && thang.aria.includes(NF.format(klN)), thang.aria);
-const soKl = SOS.map(s => S(MON[s]));
-ok('doughnut: KL năm N by sổ, slices = the 3 sổ with their share, sổ colours', so.type === 'doughnut' && JSON.stringify(so.ds[0].data) === JSON.stringify(soKl) && JSON.stringify(so.ds[0].bg) === JSON.stringify(SOS.map(s => HUE[s])) &&
-  JSON.stringify(so.labels) === JSON.stringify(SOS.map((s, i) => NAME[s] + ' ' + PCT.format(soKl[i] / klN))), so.labels);
-const ctSorted = CTN.slice().sort((a, b) => b.kl - a.kl);
-ok('top 10 công trình by KL năm N (horizontal), "và 6 công trình khác" noted', ctc.type === 'bar' && JSON.stringify(ctc.labels) === JSON.stringify(ctSorted.slice(0, 10).map(x => x.nhom)) &&
-  JSON.stringify(ctc.ds[0].data) === JSON.stringify(ctSorted.slice(0, 10).map(x => x.kl)) && ctc.ds[0].bg.every(c => c === '#3d4b59') &&
-  (await ev(`document.getElementById('dc-ct').closest('figure').querySelector('.note').textContent`)) === 'và 6 công trình khác', ctc.labels);
-const lx = LHX.slice().sort((a, b) => b[2] - a[2]);
-ok('loại hình xuất: top 8 + "Khác" (sum of the other 4, grey)', JSON.stringify(lh.labels) === JSON.stringify([...lx.slice(0, 8).map(x => x[1]), 'Khác']) && near(lh.ds[0].data[8], S(lx.slice(8).map(x => x[2]))) &&
-  lh.ds[0].bg[8] === '#9aa5b0' && lh.ds[0].bg[0] === '#3d4b59', lh.labels);
-ok('chart heights: fixed containers (220px, 270px)', thang.h === 220 && so.h === 220 && ctc.h === 270 && lh.h === 270, cs.map(c => c.h));
-ok('1366x768: KPI row + the primary chart visible without scrolling; no outer scrollbar', await ev(`(()=>{const d=document.querySelector('${DSH}').getBoundingClientRect(),f=document.getElementById('dc-thang').closest('figure').getBoundingClientRect();return f.bottom<=d.bottom&&f.top>=d.top})()`) && await noScroll());
-await shot('70-dash-1366x768.png');
-// ----- table -----
-const tbl = () => ev(`(()=>{const t=document.querySelector('${DSH} table');return {head:[...t.querySelectorAll('thead th')].map(h=>[h.textContent,h.getAttribute('aria-sort')]),
-  rows:[...t.querySelectorAll('tbody tr')].map(tr=>[...tr.cells].slice(1).map(td=>td.textContent))}})()`);
-let T = await tbl();
-const cts = [...new Set(TH.map(x => x.ma_ct))];
-ok('table: Sổ, Mã CT, Tên CT, Số mã STT, KL lệnh, KL đã xuất, KL còn lại, % đã xuất; one row per công trình; KL lệnh ▼ by default', JSON.stringify(T.head.map(h => h[0])) === JSON.stringify(['Thao tác', 'Sổ', 'Mã CT', 'Tên CT', 'Số mã STT', 'KL lệnh ▼', 'KL đã xuất', 'KL còn lại', '% đã xuất']) &&
-  T.rows.length === cts.length && T.head[5][1] === 'descending' && T.head.filter(h => h[1]).length === 1 && T.rows[0][1] === 'CT-001', T.head);
-ok('CT-003 in two sổ: "GCN, XCT"; no order: % "—"', T.rows.find(r => r[1] === 'CT-003')[0] === 'GCN, XCT' && T.rows.find(r => r[1] === 'CT-099')[7] === '—');
-await click(`${DSH} [data-sort=ma_ct]`); await idle();
-T = await tbl();
-ok('click Mã CT: ascending ▲, aria-sort ascending, focus stays on the header button', T.head[2][0] === 'Mã CT ▲' && T.head[2][1] === 'ascending' && T.head[5][1] === null && JSON.stringify(T.rows.map(r => r[1])) === JSON.stringify(cts.slice().sort()) &&
-  await ev(`document.activeElement.dataset.sort==='ma_ct'`), T.head);
-await click(`${DSH} [data-sort=ma_ct]`); await idle();
-T = await tbl();
-ok('click again: descending ▼', T.head[2][1] === 'descending' && T.rows[0][1] === cts.slice().sort().pop());
-await click(`${DSH} [data-sort=pct]`); await idle();
-T = await tbl();
-const pcts = await ev(`bc.rows.map(r=>r.pct)`);
-ok('click % đã xuất: largest first, empty last', T.head[8][1] === 'descending' && pcts.slice(0, -1).every((v, i) => v >= pcts[i + 1] || pcts[i + 1] == null) && pcts[pcts.length - 1] === null, pcts);
-// block copy: raw values in the order shown
-await click(`${DSH} [data-sort=kl_lenh]`); await idle();
-const cell = (r, c) => ev(`(()=>{const td=document.querySelectorAll('${DSH} tbody tr')[${r}].cells[${c}];td.scrollIntoView({block:'nearest'});const b=td.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()`);
-let p1 = await cell(0, 1), p2 = await cell(1, 5);
-await mouse('mousePressed', p1); await mouse('mouseMoved', p2); await mouse('mouseReleased', p2);
-const cp = await copy();
-const r0 = TH[0], r1 = TH[1];
-ok('block copy in the dashboard table: raw values (sổ code, numbers unformatted)', cp === `${r0.loai}\t${r0.ma_ct}\t${r0.ten_ct}\t${r0.so_dong}\t${r0.kl_lenh}\r\n${r1.loai}\t${r1.ma_ct}\t${r1.ten_ct}\t${r1.so_dong}\t${r1.kl_lenh}`, cp);
-ok('footer: "Số liệu lúc HH:MM dd/mm/yyyy" and Tải lại', /^Số liệu lúc \d\d:\d\d 14\/12\/2026\./.test(await ev(`document.querySelector('${DSH} .dash-foot span').textContent`)) && await ev(`!!document.querySelector('${DSH} .dash-foot [data-act=reload]')`));
-await ev(`document.querySelector('${DSH}').scrollTop=1e6`); await idle();
-await shot('71-dash-1366x768-bottom.png');
+ok('Tất cả: one parallel set of calls; days (all time), sổ and Mã CT for the year, loại hình xuất per sổ, 30 / 60 days, % đã xuất, 8 latest phiếu', JSON.stringify(got) === JSON.stringify(want(null)), got);
+ok('the 8 latest phiếu are asked with range 0-7 (one page); the days are read page by page of 1000 until the end', await ev(`rpcLog.filter(x=>x.f==='bc_phieu').every(x=>JSON.stringify(x.range)==='[0,7]')&&rpcLog.filter(x=>x.args.p_nhom==='ngay').every(x=>JSON.stringify(x.range)==='[0,999]')`));
+ok('status line: Tổng quan năm N, cả 3 sổ', (await status()) === 'Tổng quan năm ' + CUR + ', cả 3 sổ.');
+
+// ---------- Khối lượng xuất, Tất cả ----------
+const now = kl(YS, TODAY), prev = kl(PRV + '-01-01', PRV + '-12-14');
+let h = await hero();
+ok('hero: the year so far in tấn, caption "Từ đầu năm ... đến 14/12/2026"', h.big === tn(now) + 'tấn' && h.cap === 'Từ đầu năm 2026 đến 14/12/2026', h);
+ok('change vs the same period of last year: ▲ and the words, percent from the lines (the 20/12/2025 line is not in it)', h.pill === arrow(delta(now, prev)) && h.vs === 'so với cùng kỳ 2025 (' + T(prev) + ')' && prev === 57345.5, h);
+let lb = await labels();
+const mk = m => [YS.slice(0, 5) + String(m).padStart(2, '0') + '-01', new Date(Date.UTC(CUR, m, 0)).toISOString().slice(0, 10)];
+ok('Tháng: 12 bars, T12 selected; every bar has a text summary (tấn, phiếu) for screen readers', lb.length === 12 && (await sel()) === 11 &&
+  lb.every((s, i) => s.startsWith('Tháng ' + (i + 1) + '/2026') && s.includes(T(kl(...mk(i + 1))) + ', ' + ph(...mk(i + 1)) + ' phiếu')), lb[11]);
+const decNow = kl('2026-12-01', TODAY), novSame = kl('2026-11-01', '2026-11-14');
+ok('the running month (T12) says "tính đến 14/12" and is compared with the same days of November, not the whole month', lb[11].includes('(tính đến 14/12)') && lb[11].includes((decNow > novSame ? 'tăng ' : 'giảm ') + PCT.format(Math.abs(decNow / novSame - 1)) + ' so với cùng kỳ tháng trước'), lb[11]);
+const heights = await ev(`[...document.querySelectorAll('${DSH} .dk-bar')].map(b=>Math.round(b.getBoundingClientRect().height))`);
+const klm = Array.from({ length: 12 }, (_, i) => kl(...mk(i + 1))), peak = klm.indexOf(Math.max(...klm));
+ok('bar heights follow the values: the tallest month is the tallest bar, all bars at least 10px', heights.indexOf(Math.max(...heights)) === peak && heights.every(v => v >= 10), heights);
+ok('selected bar highlighted (solid white), the pill above it carries ▲/▼ as text', await ev(`(()=>{const b=document.querySelectorAll('${DSH} .dk-hit')[11];return getComputedStyle(b.querySelector('.dk-bar')).backgroundColor==='rgb(255, 255, 255)'&&/^[▲▼]/.test(document.querySelector('${DSH} .dk-over').textContent)})()`));
+// Tuần
+await click(`${DSH} [data-seg=mode] [data-v=w]`);
+h = await hero(); lb = await labels();
+const w0 = addD(TODAY, -77), wk = Array.from({ length: 12 }, (_, i) => { const a = addD(TODAY, (i - 11) * 7); return [a, addD(a, 6) > TODAY ? TODAY : addD(a, 6)]; });
+ok('Tuần: last 12 weeks from the day rows; caption, total and change vs the 12 weeks before', lb.length === 12 && h.cap === '12 tuần, 28/09/2026 – 14/12/2026' && h.big === tn(kl(w0, TODAY)) + 'tấn' &&
+  h.pill === arrow(delta(kl(w0, TODAY), kl(addD(w0, -84), addD(w0, -1)))) && lb.every((s, i) => s.includes(T(kl(...wk[i])) + ', ' + ph(...wk[i]) + ' phiếu')), [h, lb[10]]);
+ok('Tuần: the running week is empty, so the selected bar is the last week with exports (7-13/12), compared with the week before', (await sel()) === 10 && lb[10].includes(arrow(delta(kl(...wk[10]), kl(...wk[9]))).slice(1).replace('tăng', 'tăng').replace(/^/, '')) && lb[11].includes('(tính đến 14/12)'), lb[10]);
+await shot('dash-week.png');
+// Năm
+await click(`${DSH} [data-seg=mode] [data-v=y]`);
+lb = await labels(); h = await hero();
+ok('Năm: one bar per year from the first year with data (2025, 2026), the current year selected, 2025 whole', lb.length === 2 && lb[0].startsWith('Năm 2025: ' + T(kl('2025-01-01', '2025-12-31')) + ', 4 phiếu') && (await sel()) === 1 && lb[1].includes('(tính đến 14/12)') && lb[1].includes(arrow(delta(now, prev)).slice(1).split(' ')[0]), lb);
+ok('the toggle is a radiogroup, one checked, one Tab stop; the mode survives a reload', await ev(`(()=>{const g=document.querySelector('${DSH} [data-seg=mode]');return g.getAttribute('role')==='radiogroup'&&g.querySelectorAll('[aria-checked=true]').length===1&&g.querySelectorAll('[tabindex="0"]').length===1})()`));
+await click(`${DSH} [data-seg=mode] [data-v=m]`);
+// keyboard on the bars and on the toggle
+await ev(`document.querySelectorAll('${DSH} .dk-hit')[11].focus()`);
+await key('ArrowLeft');
+ok('bars: ArrowLeft moves the selection and focus to T11 (arrow keys, one Tab stop)', (await sel()) === 10 && await ev(`document.activeElement===document.querySelectorAll('${DSH} .dk-hit')[10]&&document.querySelectorAll('${DSH} .dk-hit[tabindex="0"]').length===1`));
+ok('hovering / focusing a bar shows a tooltip with the value', /Tháng 11\/2026/.test(await tip() || '') && (await tip()).includes(T(klm[10])), await tip());
+await key('ArrowRight');
+await ev(`document.querySelector('${DSH} [data-seg=mode] [aria-checked=true]').focus()`);
+await key('ArrowRight');
+ok('toggle: ArrowRight goes to Năm and keeps focus in the group', await ev(`document.querySelector('${DSH} [data-seg=mode] [aria-checked=true]').dataset.v==='y'&&document.activeElement.dataset.v==='y'`));
+await click(`${DSH} [data-seg=mode] [data-v=m]`);
+
+// ---------- calendar ----------
+const dayKl = d => kl(d, d), dayPh = d => ph(d, d);
+const yd = [...new Set(dated(YS, TODAY).map(x => x.d))], ks = yd.map(dayKl).filter(k => k > 0).sort((a, b) => a - b), avg = S(ks) / ks.length;
+ok('calendar: December 2026, ‹ ›; › disabled in the current month; the latest export day (12/12) is selected', await txt('.dk-calm') === 'Tháng 12, 2026' && await ev(`document.querySelector('${DSH} .dk-cnext').disabled&&!document.querySelector('${DSH} .dk-cprev').disabled&&document.querySelector('${DSH} .dk-day[aria-pressed=true]').dataset.d==='2026-12-12'`));
+let s = await stat();
+ok('selected day: Thứ, date, KL in tấn, số phiếu and the change against the average export day', s.day === 'Thứ Bảy, 12/12/2026' && s.k === tn(dayKl('2026-12-12')) + 'tấn' && s.pill === arrow(delta(dayKl('2026-12-12'), avg)) &&
+  s.note === dayPh('2026-12-12') + ' phiếu, ngày TB ' + T(avg), [s, avg]);
+await click(`${DSH} .dk-day[data-d="2026-12-10"]`);
+s = await stat();
+ok('click a day: that day\'s KL, phiếu and Δ% (10/12 is the biggest day: ▲, darkest-to-lightest scale top)', s.day === 'Thứ Năm, 10/12/2026' && s.k === tn(42000) + 'tấn' && s.pill === arrow(delta(42000, avg)) && s.pill.startsWith('▲') &&
+  await ev(`document.querySelector('${DSH} .dk-day[data-d="2026-12-10"]').classList.contains('s4')&&document.activeElement.dataset.d==='2026-12-10'`), s);
+await click(`${DSH} .dk-day[data-d="2026-12-13"]`);
+s = await stat();
+ok('a day without export: "Không xuất", 0 phiếu, no change pill', s.k === 'Không xuất' && s.pill === undefined && s.note === '0 phiếu', s);
+await ev(`document.querySelector('${DSH} .dk-day[data-d="2026-12-11"]').focus()`);
+await key('ArrowUp');
+ok('calendar keyboard: ArrowUp = a week back (11/12 -> 4/12) on one Tab stop, focus follows', await ev(`document.activeElement.dataset.d==='2026-12-04'&&document.querySelector('${DSH} .dk-day[aria-pressed=true]').dataset.d==='2026-12-04'&&document.querySelectorAll('${DSH} .dk-day[tabindex="0"]').length===1`));
+await key('ArrowRight');
+ok('calendar keyboard: ArrowRight = next day', await ev(`document.activeElement.dataset.d==='2026-12-05'`));
+ok('future days of the month are drawn hatched and cannot be focused', await ev(`document.querySelectorAll('${DSH} .dk-day.hatch.fut').length===17&&document.querySelectorAll('${DSH} .dk-day.hatch.fut[tabindex],${DSH} button.hatch').length===0`));
+await click(`${DSH} .dk-cprev`);
+s = await stat();
+ok('‹: November, its latest export day (30/11) selected, › enabled', (await txt('.dk-calm')) === 'Tháng 11, 2026' && s.day === 'Thứ Hai, 30/11/2026' && s.k === tn(1000) + 'tấn' && await ev(`!document.querySelector('${DSH} .dk-cnext').disabled`), s);
+await click(`${DSH} .dk-cnext`);
+
+// ---------- Tóm tắt: one key sentence, the rest beside it ----------
+const kY = now, phY = ph(YS, TODAY), topSo = SOS.map(x => [x, kl(YS, YE, x)]).sort((a, b) => b[1] - a[1])[0], bestM = klm.indexOf(Math.max(...klm));
+let sum = await ev(`[...document.querySelectorAll('${DSH} .dk-prose p')].map(p=>({t:p.textContent,h:p.hidden}))`);
+ok('summary: the key sentence (large, light): year total and phiếu, top sổ and its share, rule-based', (await txt('.dk-key')) === `Năm 2026 đã xuất ${T(kY)} qua ${INT.format(phY)} phiếu. Sổ ${SO_NAME[topSo[0]]} xuất nhiều nhất, chiếm ${PCT.format(topSo[1] / kY)} khối lượng.` &&
+  await ev(`getComputedStyle(document.querySelector('${DSH} .dk-key')).fontWeight<=300&&parseFloat(getComputedStyle(document.querySelector('${DSH} .dk-key')).fontSize)>=24`));
+ok('summary beside it: best month; this month so far against the same days of last month', sum[0].t === `Tháng xuất nhiều nhất là tháng ${bestM + 1} với ${T(klm[bestM])}.` &&
+  sum[1].t === `Từ 1 đến 14/12 xuất ${T(decNow)}, ${decNow > novSame ? 'tăng' : 'giảm'} ${PCT.format(Math.abs(decNow / novSame - 1))} so với cùng kỳ tháng 11 (${T(novSame)}).`, sum.map(x => x.t));
+const ctSum = {}; dated(YS, YE).forEach(x => { ctSum[x.ct] = (ctSum[x.ct] || 0) + x.kl; });
+const topCt = Object.entries(ctSum).sort((a, b) => b[1] - a[1])[0];
+ok('"Xem thêm": two sentences shown beside the key one, the rest hidden until asked (aria-expanded)', sum.filter(x => !x.h).length === 2 && sum.length === 3 && sum[2].h &&
+  await ev(`document.querySelector('${DSH} .dk-more').getAttribute('aria-expanded')==='false'`));
+await click(`${DSH} .dk-more`);
+sum = await ev(`[...document.querySelectorAll('${DSH} .dk-prose p')].map(p=>({t:p.textContent,h:p.hidden}))`);
+ok('"Xem thêm" opens all sentences ("Thu gọn" to close); the top công trình is named with its code and share', sum.every(x => !x.h) && sum[2].t === `Công trình nhận nhiều nhất: Công trình ${topCt[0]} (${topCt[0]}), ${T(topCt[1])}, chiếm ${PCT.format(topCt[1] / kY)}.` &&
+  (await txt('.dk-more')) === 'Thu gọn', sum[2]);
+await click(`${DSH} .dk-more`);
+
+// ---------- the four small cards ----------
+const decP = ph('2026-12-01', TODAY), novP = ph('2026-11-01', '2026-11-14'), c30 = new Set(dated(D30[0], D30[1]).map(x => x.ct)).size, c60 = new Set(dated(D60[0], D60[1]).map(x => x.ct)).size;
+const sh = SOS.map(x => kl(YS, YE, x)), allY = S(sh);
+const card = n => ev(`(()=>{const c=document.querySelectorAll('${DSH} .dk-kpi')[${n}];return{l:c.querySelector('.dk-kl').textContent,n:c.querySelector('.dk-num').textContent,ex:c.querySelector('.dk-ex').textContent,spark:!!c.querySelector('svg.dk-spark')&&c.querySelector('svg.dk-spark').getAttribute('aria-hidden')==='true',bars:c.querySelectorAll('svg.dk-spark rect').length,on:c.querySelectorAll('svg.dk-spark rect.on').length,pts:(c.querySelector('svg.dk-spark polyline')||{points:{numberOfItems:0}}).points.numberOfItems}})()`);
+let kc = [await card(0), await card(1), await card(2), await card(3)];
+ok('card 1: KL xuất of the selected period (tháng 12) with its change, and a 12-bar sparkline with the selected bar marked', kc[0].l === 'KL xuất, tháng 12/2026' && kc[0].n === tn(decNow) + 'tấn' && kc[0].ex.startsWith(arrow(delta(decNow, novSame))) && kc[0].ex.includes('so với cùng kỳ tháng trước') && kc[0].spark && kc[0].bars === 12 && kc[0].on === 1, kc[0]);
+ok('card 2: Số phiếu of the selected period with its change vs the same days of November, sparkline', kc[1].l === 'Số phiếu, tháng 12/2026' && kc[1].n === String(decP) && kc[1].ex.startsWith(arrow(delta(decP, novP))) && kc[1].bars === 12 && kc[1].on === 1, kc[1]);
+ok('card 3: Công trình đang xuất (30 days vs the 30 before), a 30-point line', kc[2].n === String(c30) && kc[2].ex.includes(!c60 ? 'Chưa có' : c30 / c60 - 1 >= .05 ? 'Tăng' : c30 / c60 - 1 <= -.05 ? 'Giảm' : 'Ổn định') && kc[2].ex.includes(`30 ngày qua; trước đó ${c60}`) && kc[2].pts === 30, kc[2]);
+ok('card 4: Tỷ trọng theo sổ: the top sổ share, the three shares in words (not colour alone), a stacked bar with a text alternative', kc[3].n === PCT.format(sh[2] / allY) && kc[3].ex.includes('Sổ Gia công ngoài, nhiều nhất') &&
+  await ev(`(()=>{const c=document.querySelectorAll('${DSH} .dk-kpi')[3];return c.querySelector('.dk-stl').textContent==='${SOS.map((x, i) => x + ' ' + PCT.format(sh[i] / allY)).join('')}'&&c.querySelector('.dk-stack').getAttribute('role')==='img'&&c.querySelectorAll('.dk-stack i').length===3})()`), kc[3]);
+await click(`${DSH} .dk-hit[data-i="10"]`);
+kc = [await card(0), await card(1)];
+ok('select another bar (T11): cards 1 and 2 follow it', kc[0].l === 'KL xuất, tháng 11/2026' && kc[0].n === tn(klm[10]) + 'tấn' && kc[1].n === String(ph(...mk(11))) && kc[0].on === 1, kc);
+await click(`${DSH} .dk-hit[data-i="11"]`);
+
+// ---------- the ring: % đã xuất inside, sổ shares as arcs ----------
+let sl = await slicesNow(), lg = await legend();
+ok('ring, Theo sổ: 3 arcs in the sổ colours (XCT, DC, GCN order), legend with each share', JSON.stringify(sl.map(x => x[1])) === JSON.stringify(SOS.map(x => COLOUR[x])) &&
+  JSON.stringify(lg.map(x => [x[0], x[1], hex(x[2])])) === JSON.stringify(SOS.map((x, i) => [SO_NAME[x], PCT.format(sh[i] / allY), COLOUR[x]])), [sl, lg]);
+ok('ring: the big number is % đã xuất (80 %, KL đã xuất / KL lệnh) - the only place it is shown - with its caption, light weight; a gold arc of 80 % of the circle', (await txt('.dk-mv')) === '80%' && (await txt('.dk-ml')) === 'đã xuất / KL lệnh' &&
+  (await txt('.dk-ms')) === `${T(allDone)} / ${T(allDone * LENH_X)}, còn lại ${T(allDone * (LENH_X - 1))}` && (await ev(`document.querySelectorAll('${DSH} .dk-mv').length`)) === 1 &&
+  await ev(`getComputedStyle(document.querySelector('${DSH} .dk-mv')).fontWeight<=300&&parseFloat(getComputedStyle(document.querySelector('${DSH} .dk-mv')).fontSize)>=48`) &&
+  await ev(`(()=>{const p=document.querySelector('${DSH} .dk-prog');const l=p.getTotalLength();return Math.abs(l/(2*Math.PI*128)-.8)<.01})()`));
+ok('ring: faint outer ring with the labels THEO SỔ, ĐÃ XUẤT, CÒN LẠI; text alternative = role=img + label with the % and every share', await ev(`(()=>{const s=document.querySelector('${DSH} .dk-ring svg');const t=[...s.querySelectorAll('text')].map(x=>x.textContent);return s.getAttribute('role')==='img'&&JSON.stringify(t)==='["THEO SỔ","CÒN LẠI","ĐÃ XUẤT"]'&&s.querySelectorAll('.dk-outer').length===3&&s.getAttribute('aria-label').includes('Đã xuất 80% khối lượng lệnh')&&${JSON.stringify(SOS.map(x => SO_NAME[x]))}.every(n=>s.getAttribute('aria-label').includes(n))})()`));
+await ev(`document.querySelector('${DSH} .dk-slice[data-k=GCN]').dispatchEvent(new MouseEvent('mouseover',{bubbles:true,clientX:400,clientY:400}))`);
+ok('hover an arc: tooltip with the name, tấn and share; the other arcs dim; leaving hides it', (await tip() || '').includes(SO_NAME.GCN) && (await tip()).includes(T(sh[2]) + ' (' + PCT.format(sh[2] / allY) + ')') &&
+  await ev(`document.querySelector('${DSH} .dk-ring').classList.contains('hl')`));
+await ev(`document.querySelector('${DSH} .dk-slice[data-k=GCN]').dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))`);
+ok('...mouse out: tooltip hidden', (await tip()) === null);
+await ev(`document.querySelector('${DSH} .dk-legend button[data-k=DC]').focus()`);
+ok('focus a legend entry (keyboard): the same tooltip appears', (await tip() || '').includes(SO_NAME.DC) && (await tip()).includes(T(sh[1])), await tip());
+await click(`${DSH} [data-seg=by] [data-v=lhx]`);
+sl = await slicesNow(); lg = await legend();
+// main loại hình of each sổ keeps its sổ colour; the rest is "Khác", grey
+const lhxMain = { XCT: 'XUẤT CÔNG TRÌNH', DC: 'XUẤT ĐIỀU CHUYỂN', GCN: 'XUẤT GIA CÔNG NGOÀI' };
+const lhxKl = n => S(dated(YS, YE).filter(x => x.lhx === n).map(x => x.kl)), khac = allY - S(Object.values(lhxMain).map(lhxKl));
+ok('ring, Loại hình xuất: each sổ\'s main loại hình in its sổ colour, the rest in "Khác (n loại hình)" grey; the ring label follows; the % in the middle stays', lg.length === 4 &&
+  JSON.stringify(lg.slice(0, 3).map(x => [x[1], hex(x[2])]).sort()) === JSON.stringify(SOS.map(x => [PCT.format(lhxKl(lhxMain[x]) / allY), COLOUR[x]]).sort()) &&
+  lg[3][0] === 'Khác (2 loại hình)' && lg[3][1] === PCT.format(khac / allY) && hex(lg[3][2]) === '#c4c8cf' && lg.some(x => x[0] === 'Xuất gia công ngoài') &&
+  (await ev(`document.querySelector('${DSH} .dk-ring text').textContent`)) === 'THEO LOẠI HÌNH' && (await txt('.dk-mv')) === '80%', lg);
+await ev(`document.querySelector('${DSH}').scrollTop=0`); await shot('dash-lhx.png');
+await ev(`document.querySelector('${DSH} .dk-legend button:last-child').focus()`);
+ok('the "Khác" entry lists what is inside it in its tooltip', (await tip() || '').includes('Gia công lại ') && (await tip()).includes('Xuất bảo hành'), await tip());
+await click(`${DSH} [data-seg=by] [data-v=so]`);
+
+// ---------- the header ----------
+ok('header: greeting without a name when no e-mail is known; pill navigation (4 buttons, the first current)', (await txt('.dk-hi')) === 'Xin chào' && await ev(`(()=>{const n=[...document.querySelectorAll('${DSH} .dk-nav button')];return n.map(b=>b.textContent).join('|')==='Tổng quan|Theo tháng|Lịch|Phiếu'&&n[0].getAttribute('aria-current')==='true'&&n.slice(1).every(b=>!b.hasAttribute('aria-current'))})()`));
+await ev(`document.getElementById('user-email').textContent='<i>an</i>@kho.vn'`); await click(`${DSH} [data-act=reload]`); await idle();
+ok('header: "Xin chào, <e-mail>" from the signed-in user shown as text (markup in it stays text)', (await txt('.dk-hi')) === 'Xin chào, <i>an</i>@kho.vn' && (await count('.dk-hi i')) === 0);
+await ev(`document.getElementById('user-email').textContent=''`);
+const glass = await ev(`[...document.querySelectorAll('${DSH} *')].filter(e=>{const b=getComputedStyle(e).backdropFilter;return b&&b!=='none'}).length`);
+ok('glass: frosted (backdrop-filter) on only a handful of surfaces (the 4 small cards), solid fallback colour declared for browsers without it, translucent fill on every card', glass >= 1 && glass <= 5 && /@supports \(backdrop-filter/.test(css) && /--glass-solid/.test(css) &&
+  await ev(`[...document.querySelectorAll('${DSH} .dk-card,${DSH} .dk-kpi')].every(e=>/rgba\\(255, 255, 255, 0\\.1\\)/.test(getComputedStyle(e).backgroundColor)&&parseFloat(getComputedStyle(e).borderTopLeftRadius)>=24&&getComputedStyle(e).boxShadow!=='none')`), glass);
 await ev(`document.querySelector('${DSH}').scrollTop=0`);
-// ----- no leaked charts after 5 reloads -----
-for (let i = 0; i < 5; i++) { await click(`${DSH} [data-act=reload]`); await idle(); }
-ok('5 x Tải lại: still exactly 4 Chart instances', (await ev(`Object.keys(Chart.instances).length`)) === 4 && (await ev(`dash.charts.length`)) === 4, await ev(`Object.keys(Chart.instances).length`));
-// ----- last year with data: change lines and the dashed line -----
-await ev(`cfg.prev=true`); await click(`${DSH} [data-act=reload]`); await idle();
-k = await kpis(); cs = await charts();
-const klP = S(SOS.map(s => S(MONP[s]))), phP = S(SOS.map(s => PHP[s]));
-ok('change vs N-1: ▲ and sign, green class (KL and Số phiếu up)', k[2].sub === '▲ ' + CHG.format(klN / klP - 1) + VS && k[2].cls === 'chg up' && k[3].sub === '▲ ' + CHG.format(phN / phP - 1) + VS &&
-  await ev(`document.querySelector('${DSH} .kcard:nth-child(3) .chg span').getAttribute('aria-hidden')==='true'`), [k[2], k[3]]);
-const line = byId(cs, 'dc-thang').ds.find(d => d.type === 'line');
-ok('months: dashed slate line for the whole of N-1 when it has data', line && line.label === 'Cả năm ' + PRV && JSON.stringify(line.data) === JSON.stringify(MONP.XCT.map((v, i) => v + MONP.DC[i] + MONP.GCN[i])) && line.bg === '#3d4b59', line && line.label);
-// ----- one sổ -----
+await click(`${DSH} .dk-nav button:nth-child(4)`);
+await ev(`new Promise(r=>setTimeout(r,900))`);
+ok('pill navigation: "Phiếu" scrolls the box to the recent phiếu and becomes the current one', await ev(`(()=>{const d=document.querySelector('${DSH}'),p=document.querySelector('${DSH} .dk-c-ph').getBoundingClientRect(),b=d.getBoundingClientRect();return d.scrollTop>100&&p.top<b.top+b.height&&document.querySelector('${DSH} .dk-nav button:nth-child(4)').getAttribute('aria-current')==='true'&&!document.querySelector('${DSH} .dk-nav button:nth-child(1)').hasAttribute('aria-current')})()`));
+await ev(`document.querySelector('${DSH}').scrollTop=0`);
+
+// ---------- phiếu ----------
+const rows = await ev(`[...document.querySelectorAll('${DSH} .dk-plist li')].map(li=>[li.querySelector('.dk-px').textContent,li.querySelector('.dk-sochip').textContent,li.querySelector('.dk-pkl').textContent,li.querySelector('.dk-dt').textContent])`);
+const phl = [...new Map(L.filter(x => x.pxk && x.d).map(x => [x.loai + '|' + x.pxk, x])).values()].sort((a, b) => b.d.localeCompare(a.d) || b.pxk.localeCompare(a.pxk)).slice(0, 8);
+ok('recent phiếu: 8 rows newest first (date, then Số PXK), with sổ chip, KL in tấn, date, "N ngày trước", số dòng', rows.length === 8 && rows.every((r, i) => r[0] === phl[i].pxk && r[1] === phl[i].loai && r[2] === T(phl[i].kl)) &&
+  rows[0][3].startsWith('12/12/2026, 2 ngày trước, 1 dòng') && rows[3][3].startsWith('08/12/2026, 6 ngày trước, 1 dòng'), rows);
+await ev(`window.openPhieu=(a,b)=>openCalls.push([a,b])`);
+await click(`${DSH} .dk-plist li:nth-child(4) .dk-print`);
+ok('"In phiếu" on a row calls openPhieu(so_pxk, loai) of that phiếu', JSON.stringify(await ev(`openCalls`)) === JSON.stringify([['X3', 'XCT']]) &&
+  (await ev(`document.querySelector('${DSH} .dk-plist li:nth-child(4) .dk-print').getAttribute('aria-label')`)) === 'In phiếu X3, sổ Xuất công trình');
+n0 = await nLog();
+await click(`${DSH} .dk-all`); await idle();
+ok('"Xem tất cả phiếu" opens the Danh sách phiếu xuất kho report with the same Sổ filter', await ev(`bc.rep==='ph'&&document.querySelector('${X} input[name=bc][value=ph]').checked&&document.querySelector('${DSH}').hidden&&document.querySelectorAll('${X} .bc-body tbody tr[data-r]').length>0`) &&
+  (await sinceLog(n0)).some(x => x.f === 'bc_phieu' && x.args.p_loai === null));
+await click(`${X} input[name=bc][value=dash]`); await idle();
+ok('back to Tổng quan: drawn again', (await count('.dk-hit')) === 12);
+
+// ---------- footnote ----------
+const und = L.filter(x => !x.d);
+ok('footnote: time, and the rows without Ngày XK excluded from the time series (count and tấn)', (await txt('.dk-foot span')) === 'Số liệu lúc ' + (await ev(`document.querySelector('${DSH} .dk-foot span').textContent.slice(12,17)`)) + ' 14/12/2026. Khối lượng theo thời gian không gồm ' + und.length + ' dòng xuất kho chưa có Ngày XK (' + T(S(und.map(x => x.kl))) + ').');
+n0 = await nLog();
+await click(`${DSH} [data-act=reload]`); await idle();
+ok('Tải lại asks the server again', (await nLog()) > n0 && (await count('.dk-hit')) === 12);
+
+// ---------- one sổ ----------
 n0 = await nLog();
 await setVal('#bc-loai', 'DC'); await idle();
 got = sig(await sinceLog(n0));
-ok('one sổ (DC): every call p_loai DC, months for N and N-1 only', JSON.stringify(got) === JSON.stringify(want('DC', ['DC'])), got);
-k = await kpis(); cs = await charts();
-ok('DC: Số phiếu down: ▼ and "-" sign, red class', k[3].sub === '▼ ' + CHG.format(PHN.DC / PHP.DC - 1) + VS && k[3].cls === 'chg down' && k[2].kv === NF.format(S(MON.DC)), k);
-const th1 = byId(cs, 'dc-thang');
-ok('DC: months = 1 series in the DC colour, no legend; no doughnut (3 charts)', cs.length === 3 && th1.ds.filter(d => d.type !== 'line').length === 1 && th1.ds[0].label === 'Điều chuyển' && th1.ds[0].bg === HUE.DC && !byId(cs, 'dc-so') &&
-  byId(cs, 'dc-ct').ds[0].bg.every(c => c === HUE.DC), cs.map(c => c.id));
-ok('DC: page colour is the DC sổ colour', (await ev(`getComputedStyle(document.body).getPropertyValue('--so').trim()`)) === '#8a4a06');
-await shot('72-dash-dc.png');
-// ----- stale answer dropped: Tất cả (slow) then GCN (fast) -----
-await ev(`cfg.prev=false;cfg.delay=q=>q.t==='rpc:bc_theo_thang'&&q.args.p_loai==='XCT'?700:0`);
-await setVal('#bc-loai', ''); await setVal('#bc-loai', 'GCN'); await idle();
-k = await kpis(); cs = await charts();
-ok('fast Sổ change: the slower Tất cả answer is dropped, GCN stays', k[2].kv === NF.format(S(MON.GCN)) && byId(cs, 'dc-thang').ds.length === 1 && byId(cs, 'dc-thang').ds[0].label === 'Gia công ngoài' &&
-  (await status()) === 'Tổng quan năm ' + CUR + ', sổ Gia công ngoài.' && (await ev(`Object.keys(Chart.instances).length`)) === 3, [k[2].kv, await status()]);
-await ev(`cfg.delay=null`);
-// ----- year stepper -----
-n0 = await nLog();
-await click(`${X} .toolbar[data-rep=dash] [data-act=yr][data-d="-1"]`); await idle();
-got = await sinceLog(n0);
-ok('‹: year N-1 asked, its N-1 too; empty year -> message, no charts', got.some(x => x.f === 'bc_theo_thang' && x.args.p_nam === PRV) && got.some(x => x.f === 'bc_theo_thang' && x.args.p_nam === PRV - 1) &&
-  /chưa có dòng xuất kho nào/.test(await ev(`document.querySelector('${DSH} .dash-msg').textContent`)) && (await ev(`Object.keys(Chart.instances).length`)) === 0 && (await kpis()).length === 4);
-await click(`${X} .toolbar[data-rep=dash] [data-act=yr][data-d="1"]`); await idle();
-await setVal(`${X} .toolbar[data-rep=dash] [name=nam]`, '20'); await idle();
-ok('bad year: message, dashboard cleared, no charts left', /Năm không hợp lệ/.test(await status()) && (await ev(`document.querySelector('${DSH}').innerHTML`)) === '' && (await ev(`Object.keys(Chart.instances).length`)) === 0);
-await setVal(`${X} .toolbar[data-rep=dash] [name=nam]`, String(CUR)); await idle();
-// ----- error -----
-await ev(`cfg.err=true`); await click(`${DSH} [data-act=reload]`); await idle();
-ok('server error: Vietnamese message, dashboard cleared', /Lỗi máy chủ: boom/.test(await status()) && (await ev(`document.querySelector('${DSH}').innerHTML`)) === '' && (await ev(`Object.keys(Chart.instances).length`)) === 0, await status());
-await ev(`cfg.err=false`); await setVal('#bc-loai', ''); await idle();
-// ----- Chi tiết: Tình hình drilled to that Mã CT, same Sổ filter -----
-await setVal('#bc-loai', 'GCN'); await idle();
-const first = await ev(`bc.rows[0].ma_ct`);
-n0 = await nLog();
-await click(`${DSH} tbody tr:nth-child(1) [data-act=ct]`); await idle();
-const th = (await sinceLog(n0)).filter(x => x.f === 'bc_tinh_hinh' && x.args.p_nhom === 'stt').pop();
-ok('Chi tiết: Tình hình opens, Chi tiết Mã STT of exactly that Mã CT, Sổ filter kept; dashboard charts gone', th && th.args.p_ma_ct === first && th.args.p_loai === 'GCN' &&
-  await ev(`bc.rep==='th'&&document.querySelector('${X} input[name=bc][value=th]').checked&&document.querySelector('${X} [data-rep=th] [name=nhom]').value==='stt'&&document.querySelector('${DSH}').hidden&&!document.querySelector('${X} .bc-body').hidden&&Object.keys(Chart.instances).length===0`) &&
-  (await ev(`document.querySelector('${X} [data-act=unct]').textContent`)) === 'Công trình: ' + first + ' ×', th && th.args);
-await click(`${X} input[name=bc][value=dash]`); await idle();
-ok('back to Tổng quan: drawn again (3 charts for GCN)', (await ev(`Object.keys(Chart.instances).length`)) === 3);
+ok('one sổ (DC): every call p_loai DC (loại hình xuất once), only the donut by sổ still asks all three', JSON.stringify(got) === JSON.stringify(want('DC')), got);
+h = await hero();
+ok('DC: hero = the DC year; nothing last year: "—" and "chưa có số liệu", never NaN / Infinity', h.big === tn(kl(YS, TODAY, 'DC')) + 'tấn' && h.pill === '— chưa có số liệu để so sánh' && h.vs === 'so với cùng kỳ 2025: chưa có số liệu' && !/NaN|Infinity/.test(await ev(`document.querySelector('${DSH}').textContent`)), h);
+sl = await slicesNow();
+ok('DC: the ring still shows the 3 sổ; the other two dimmed; card 4 = DC share of all three; summary names it', sl.length === 3 && sl.filter(x => x[2]).length === 2 && sl.find(x => x[0] === 'DC')[2] === null && (await txt('.dk-k4n')) === PCT.format(sh[1] / allY) && (await ev(`document.querySelectorAll('${DSH} .dk-kpi')[3].querySelector('.dk-ex').textContent`)) === 'Sổ Điều chuyển, trong cả ba sổ' &&
+  (await txt('.dk-key')).startsWith('Sổ Điều chuyển năm 2026 đã xuất ' + T(sh[1])) && (await txt('.dk-key')).includes(PCT.format(sh[1] / allY) + ' khối lượng của cả ba sổ'));
+ok('DC: bars are DC only (12 months, T12 = 14/12: 5/12 is the only DC day)', (await labels())[11].includes(T(kl('2026-12-01', TODAY, 'DC')) + ', 1 phiếu'));
+await setVal('#bc-loai', 'XCT'); await idle();
+ok('XCT: markup in a công trình name stays text (summary, phiếu list), no element is made from it', (await txt('.dk-prose')).includes('<b>Độc</b> & "q"') && (await txt('.dk-plist')).includes('<b>Độc</b> & "q"') && (await count('.dk-prose b b')) === 0 &&
+  await ev(`!document.querySelector('${DSH} .dk-plist b')&&[...document.querySelectorAll('${DSH} .dk-prose b')].every(b=>/tấn|%/.test(b.textContent))`));
+ok('XCT: no undated line of other sổ in the footnote (only its own)', (await txt('.dk-foot span')).includes('không gồm 1 dòng xuất kho chưa có Ngày XK (' + T(150) + ')'));
 await setVal('#bc-loai', ''); await idle();
-// ----- viewports -----
-for (const [w, h, mob] of [[1366, 657, false], [1280, 609, false], [390, 780, true], [360, 640, true], [1366, 768, false]]) {
-  await vp(w, h, mob); await idle(); await ev(`fitTable()`); await idle();
-  const top = h >= 650 && !mob ? await ev(`(()=>{const d=document.querySelector('${DSH}').getBoundingClientRect(),f=document.getElementById('dc-thang').closest('figure').getBoundingClientRect(),k=document.querySelector('${DSH} .dash-kpis').getBoundingClientRect();return f.bottom<=d.bottom&&k.top>=d.top})()`) : true;
-  const two = mob ? await ev(`(()=>{const t=[...document.querySelectorAll('${DSH} .kcard')].map(c=>Math.round(c.getBoundingClientRect().top));return t[0]===t[1]&&t[2]===t[3]&&t[2]>t[0]})()`) : true;
-  const ch = mob ? (await charts()).every(c => c.h === 220) : true;
-  ok(`${w}x${h}: no outer scrollbar` + (h >= 650 && !mob ? '; KPI row + primary chart visible without scrolling' : '') + (mob ? '; KPIs 2x2, charts 220px' : ''), await noScroll() && top && two && ch,
-    await ev(`[document.documentElement.scrollWidth,document.documentElement.scrollHeight,innerWidth,innerHeight]`));
-  await shot(`73-dash-${w}x${h}.png`);
-  if (mob) { await ev(`document.querySelector('${DSH}').scrollTop=520`); await idle(); await shot(`73-dash-${w}x${h}-scrolled.png`); await ev(`document.querySelector('${DSH}').scrollTop=0`); }
+
+// ---------- stale answer dropped ----------
+await ev(`cfg.delay=q=>q.t==='rpc:bc_xuat_theo_ngay'&&q.args.p_loai==null&&q.args.p_nhom==='ngay'?700:0`);
+await setVal('#bc-loai', ''); await setVal('#bc-loai', 'GCN'); await idle();
+h = await hero();
+ok('fast Sổ change: the slower Tất cả answer is dropped, GCN stays', h.big === tn(kl(YS, TODAY, 'GCN')) + 'tấn' && (await status()) === 'Tổng quan năm ' + CUR + ', sổ Gia công ngoài.', [h, await status()]);
+await ev(`cfg.delay=null`);
+await setVal('#bc-loai', ''); await idle();
+
+// ---------- years ----------
+await click(`${X} .toolbar[data-rep=dash] [data-act=yr][data-d="-1"]`); await idle();
+lb = await labels(); h = await hero();
+ok('‹: year 2025 — caption "Cả năm 2025", total of the whole year, December 2025 selected, vs 2024 empty', h.cap === 'Cả năm 2025' && h.big === tn(kl('2025-01-01', '2025-12-31')) + 'tấn' && h.pill.startsWith('—') && h.vs === 'so với năm 2024: chưa có số liệu' &&
+  (await sel()) === 11 && lb[11].includes(T(kl('2025-12-01', '2025-12-31'))) && (await txt('.dk-calm')) === 'Tháng 12, 2025' && !(await ev(`document.querySelector('${DSH} .dk-cnext').disabled`)) === false, [h, lb[11]]);
+ok('2025 is over: its December is not "tính đến", the calendar shows no hatched future days', !lb[11].includes('tính đến') && (await count('.dk-day.hatch.fut')) === 0);
+await click(`${X} .toolbar[data-rep=dash] [data-act=yr][data-d="-1"]`); await idle();
+ok('year with no export: "Chưa có dữ liệu xuất kho năm 2024", no charts, footnote kept', (await txt('.dk-msg')) === 'Chưa có dữ liệu xuất kho năm 2024.' && (await count('.dk-hit')) === 0 && (await count('.dk-foot')) === 1);
+await setVal(`${X} .toolbar[data-rep=dash] [name=nam]`, '20'); await idle();
+ok('bad year: message, dashboard cleared (nothing old left on screen)', /Năm không hợp lệ/.test(await status()) && (await ev(`document.querySelector('${DSH}').innerHTML`)) === '');
+await setVal(`${X} .toolbar[data-rep=dash] [name=nam]`, String(CUR)); await idle();
+ok('back to the year: drawn again', (await count('.dk-hit')) === 12);
+
+// ---------- empty, no dated rows, error ----------
+await ev(`cfg.lines=[]`); await click(`${DSH} [data-act=reload]`); await idle();
+ok('nothing exported at all: "Chưa có dữ liệu xuất kho."', (await txt('.dk-msg')) === 'Chưa có dữ liệu xuất kho.' && (await count('.dk-hit')) === 0);
+await ev(`cfg.lines=LINES.filter(x=>!x.d)`); await click(`${DSH} [data-act=reload]`); await idle();
+ok('only rows without Ngày XK: a message saying so, and the footnote counts them', (await txt('.dk-msg')).startsWith('Chưa có dòng xuất kho nào có Ngày XK') && (await txt('.dk-foot span')).includes('không gồm 3 dòng'), await txt('.dk-msg'));
+await ev(`cfg.lines=null;cfg.err=true`); await click(`${DSH} [data-act=reload]`); await idle();
+ok('server error: Vietnamese message, dashboard cleared', /Lỗi máy chủ: boom/.test(await status()) && (await ev(`document.querySelector('${DSH}').innerHTML`)) === '', await status());
+await ev(`cfg.err=false`); await setVal('#bc-loai', ''); await idle();
+ok('and it recovers on the next load', (await count('.dk-hit')) === 12 && (await ev(`document.querySelector('${X} .status').classList.contains('error')`)) === false);
+
+// ---------- accessibility ----------
+// Measured on the real composite: the box is a gradient, so each text / mark is checked against EVERY gradient stop (the lightest point of a blend never
+// exceeds its lightest stop) with every translucent layer between it and the box (glass, wells, pills) laid over that stop. The lowest ratio counts.
+const lum = `const lin=v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4},Lm=c=>.2126*lin(c.r)+.7152*lin(c.g)+.0722*lin(c.b),
+  pr=c=>{if(!c||c==='none'||c==='transparent')return null;if(c[0]==='#'){const v=parseInt(c.slice(1),16);return{r:v>>16,g:(v>>8)&255,b:v&255,a:1}}const m=c.match(/[\\d.]+/g).map(Number);return{r:m[0],g:m[1],b:m[2],a:m[3]==null?1:m[3]}},
+  over=(f,b)=>({r:f.r*f.a+b.r*(1-f.a),g:f.g*f.a+b.g*(1-f.a),b:f.b*f.a+b.b*(1-f.a),a:1}),
+  dash=document.querySelector('${DSH}'),stops=['--g1','--g2','--g3'].map(v=>pr(getComputedStyle(dash).getPropertyValue(v).trim())),
+  layers=(el,self)=>{const st=[];for(let e=self?el:el.parentElement;e&&e!==dash;e=e.parentElement){const cs=getComputedStyle(e),c=pr(cs.backgroundColor);if(c&&c.a>0)st.push(c);
+    const h=/repeating/.test(cs.backgroundImage)&&cs.backgroundImage.match(/rgba\\(255, 255, 255, ([\\d.]+)\\)/);if(h)st.push({r:255,g:255,b:255,a:+h[1]})}return st.reverse()},
+  backs=(el,self)=>stops.map(s=>layers(el,self).reduce((b,c)=>over(c,b),s)),
+  opac=el=>{let o=1;for(let e=el;e;e=e.parentElement)o*=+getComputedStyle(e).opacity;return o},
+  ratio=(f,b)=>{const x=Lm(f),y=Lm(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)},
+  worst=(fg,el,self)=>{const c=Object.assign({},fg);c.a*=opac(el);return Math.min(...backs(el,self).map(b=>ratio(over(c,b),b)))};`;
+const contrast = () => ev(`(()=>{${lum} const out=[];
+  for(const el of document.querySelectorAll('${DSH} *')){ if(![...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))continue;
+    const r=el.getBoundingClientRect(); if(r.width<=1||r.height<=1||!el.offsetParent||el.disabled)continue; // a disabled button is exempt
+    out.push([worst(pr(getComputedStyle(el).color),el,true),el.className.baseVal!==undefined?'svg text':el.className||el.tagName,el.textContent.trim().slice(0,24)])}
+  for(const t of document.querySelectorAll('${DSH} .dk-ring text'))out.push([worst(pr(getComputedStyle(t).fill),t,false),'ring label',t.textContent]);
+  return out})()`);
+const marks = () => ev(`(()=>{${lum} const out=[],chk=(sel,prop,name)=>{for(const el of document.querySelectorAll('${DSH} '+sel)){const c=pr(getComputedStyle(el)[prop]);if(c&&c.a>0)out.push([worst(c,el,false),name,(el.dataset&&el.dataset.k)||el.className.baseVal||el.className])}};
+  chk('.dk-slice','stroke','ring arc');chk('.dk-prog','stroke','ring % arc');chk('.dk-legend i','backgroundColor','legend dot');chk('.dk-stack i','backgroundColor','stacked bar');
+  chk('.dk-spark rect','fill','sparkline bar');chk('.dk-spark polyline','stroke','sparkline');chk('.dk-bar','borderTopColor','bar edge');chk('.dk-day.s1,.dk-day.s2,.dk-day.s3,.dk-day.s4','backgroundColor','calendar step');
+  return out})()`);
+await ev(`document.querySelector('${DSH} .dk-hit[aria-checked=true]').focus()`);
+let cr = await contrast(); cr.sort((a, b) => a[0] - b[0]);
+ok('text contrast on the glass-and-gradient box: every visible text >= 4.5:1 on its worst composite (lowest ' + cr[0][0].toFixed(2) + ': ' + cr[0][1] + ' "' + cr[0][2] + '")', cr.length > 90 && cr[0][0] >= 4.5, cr.slice(0, 5));
+console.log('contrast, text: lowest', cr.slice(0, 5).map(x => x[0].toFixed(2) + ' ' + x[1] + ' "' + x[2] + '"').join(' | '));
+let mk2 = await marks(); mk2.sort((a, b) => a[0] - b[0]);
+ok('chart marks (ring arcs, % arc, legend dots, stacked bar, sparklines, bar edges, calendar steps) >= 3:1 on their worst composite (lowest ' + mk2[0][0].toFixed(2) + ': ' + mk2[0][1] + ' ' + mk2[0][2] + ')', mk2.length > 40 && mk2[0][0] >= 3, mk2.slice(0, 5));
+console.log('contrast, marks: lowest', mk2.slice(0, 5).map(x => x[0].toFixed(2) + ' ' + x[1] + ' ' + x[2]).join(' | '));
+const hueDeg = h => { const v = parseInt(h.slice(1), 16), r = (v >> 16) / 255, g = ((v >> 8) & 255) / 255, b = (v & 255) / 255, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  return 60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4); };
+const hs = Object.values(COLOUR).map(hueDeg);
+ok('the 3 sổ colours: 3 clearly different hues (>= 45° apart) and each also told apart by name / order / label (legend, stacked-bar text, chips), never by colour alone', [[0, 1], [1, 2], [0, 2]].every(([i, j]) => { const d = Math.abs(hs[i] - hs[j]); return Math.min(d, 360 - d) >= 45; }) &&
+  await ev(`[...document.querySelectorAll('${DSH} .dk-legend button')].every(b=>b.querySelector('.nm').textContent.length>3)&&document.querySelector('${DSH} .dk-stl').textContent.includes('XCT')`), hs);
+ok('focus ring: a visible white 2px outline on the focused bar, day, toggle and legend entry', await ev(`(()=>{const ok=el=>{el.focus();const s=getComputedStyle(el);return s.outlineStyle==='solid'&&parseFloat(s.outlineWidth)>=2&&s.outlineColor==='rgb(255, 255, 255)'};
+  const q=s=>document.querySelector('${DSH} '+s);return [q('.dk-hit[aria-checked=true]'),q('.dk-day[aria-pressed=true]'),q('[data-seg=mode] [aria-checked=true]'),q('.dk-legend button'),q('.dk-print'),q('.dk-all')].every(ok)})()`));
+ok('▲/▼ are never the only signal: every pill carries a sign glyph + words, none is empty', await ev(`[...document.querySelectorAll('${DSH} .dk-pill')].every(p=>/[▲▼—]|^0%/.test(p.textContent)&&p.querySelector('.sr-only'))&&[...document.querySelectorAll('${DSH} .dk-chip')].every(c=>/Tăng|Giảm|Ổn định|Chưa có/.test(c.textContent))`));
+ok('charts have text alternatives: bars (radio labels + group label), calendar days (labels), ring (role=img), stacked bar (role=img), sparklines hidden as decoration', await ev(`(()=>{const d=document.querySelector('${DSH}');return !!d.querySelector('.dk-cols[aria-label]')&&[...d.querySelectorAll('.dk-day[data-d]')].every(b=>b.getAttribute('aria-label'))&&d.querySelector('.dk-ring svg').getAttribute('role')==='img'&&d.querySelector('.dk-stack').getAttribute('role')==='img'&&[...d.querySelectorAll('.dk-spark')].every(x=>x.getAttribute('aria-hidden')==='true')})()`));
+await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+ok('prefers-reduced-motion: no transition on the ring arcs or the small cards', await ev(`getComputedStyle(document.querySelector('${DSH} .dk-slice')).transitionDuration==='0s'&&getComputedStyle(document.querySelector('${DSH} .dk-kpi')).transitionDuration==='0s'`));
+await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+ok('motion otherwise: only a 0.15 s fade on the ring arcs and a 0.2 s lift (transform) of the small cards', await ev(`getComputedStyle(document.querySelector('${DSH} .dk-slice')).transitionDuration==='0.15s'&&getComputedStyle(document.querySelector('${DSH} .dk-kpi')).transitionProperty==='transform'`));
+await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+ok('touch (pointer: coarse): toggles, legend, buttons are 44px high', await ev(`matchMedia('(pointer: coarse)').matches&&[...document.querySelectorAll('${DSH} .dk-seg button,${DSH} .dk-legend button,${DSH} .dk-btn,${DSH} .dk-icon')].every(b=>b.getBoundingClientRect().height>=43.5)`), await ev(`[matchMedia('(pointer: coarse)').matches,[...document.querySelectorAll('${DSH} .dk-seg button,${DSH} .dk-legend button,${DSH} .dk-btn,${DSH} .dk-icon')].map(b=>[b.className,b.getBoundingClientRect().height]).filter(x=>x[1]<43.5)]`));
+await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+ok('mouse: every button is at least 24px in both directions', await ev(`[...document.querySelectorAll('${DSH} button')].every(b=>{const r=b.getBoundingClientRect();return r.width>=24&&r.height>=24})`));
+
+// ---------- viewports ----------
+for (const [w, hh, mob] of [[1366, 657, false], [1280, 609, false], [390, 780, true], [360, 640, true], [1366, 768, false], [1920, 1080, false]]) {
+  await vp(w, hh, mob); await idle(); await ev(`fitTable()`); await ev(`document.querySelector('${DSH}').scrollTop=0`); await idle();
+  const top = hh >= 700 && !mob ? await ev(`(()=>{const d=document.querySelector('${DSH}').getBoundingClientRect(),r=document.querySelector('${DSH} .dk-ring').getBoundingClientRect(),k=document.querySelector('${DSH} .dk-kpis').getBoundingClientRect();return r.top>=d.top&&r.bottom<=d.bottom+1&&k.top>=d.top&&k.bottom<=d.bottom+1})()`) : true;
+  const small = await ev(`[...document.querySelectorAll('${DSH} button')].filter(b=>{const r=b.getBoundingClientRect();return r.width<24||r.height<24}).map(b=>[b.className,Math.round(b.getBoundingClientRect().width)])`);
+  const wide = await ev(`document.querySelector('${DSH}').scrollWidth<=document.querySelector('${DSH}').clientWidth`);
+  const over = wide ? null : await ev(`(()=>{const d=document.querySelector('${DSH}');return [d.scrollWidth,d.clientWidth,[...d.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>d.getBoundingClientRect().right+1).slice(0,5).map(e=>e.className+':'+Math.round(e.getBoundingClientRect().right))]})()`);
+  ok(`${w}x${hh}: no outer scrollbar, the dashboard scrolls in its own box without sideways scroll, every button >= 24px` + (hh >= 700 && !mob ? ', ring + the 4 small cards visible without scrolling' : ''),
+    await noScroll() && top && wide && !small.length, [await ev(`[document.documentElement.scrollWidth,document.documentElement.scrollHeight,innerWidth,innerHeight]`), small, over, top]);
+  await shot(`dash-${w}x${hh}.png`);
+  if (hh === 768 || mob) { await ev(`document.querySelector('${DSH}').scrollTop=1e6`); await idle(); await shot(`dash-${w}x${hh}-bottom.png`); await ev(`document.querySelector('${DSH}').scrollTop=0`); }
 }
-ok('no console errors (CDN online)', app.errors().length === 0, app.logs);
-
-// ----- Chart.js missing (CDN blocked): message; KPIs, table and the other reports still work -----
-await app.block(['*chart.umd*']); // the request for chart.umd fails
-await app.load();
-await click('#tab-baocao'); await idle();
-ok('CDN blocked: Chart undefined, Vietnamese message instead of charts', (await ev(`typeof Chart`)) === 'undefined' &&
-  /Không tải được thư viện vẽ biểu đồ \(Chart\.js\)/.test(await ev(`document.querySelector('${DSH} .dash-msg').textContent`)) && (await ev(`document.querySelectorAll('${DSH} canvas').length`)) === 0);
-ok('...KPIs and the table still there', (await kpis()).length === 4 && (await kpis())[0].kv === NF.format(L) && (await ev(`document.querySelectorAll('${DSH} tbody tr[data-r]').length`)) === cts.length);
-await shot('74-dash-no-chartjs.png');
-await click(`${X} input[name=bc][value=th]`); await idle();
-ok('...and the other reports do not need Chart.js', (await ev(`document.querySelectorAll('${X} .bc-body tbody tr[data-r]').length`)) > 0 && !(await ev(`document.querySelector('${X} .status').classList.contains('error')`)));
-ok('no console errors (apart from the blocked chart.umd file itself)', app.errors(/favicon|chart\.umd/).length === 0, app.logs);
-ok('...the chart.umd request was failed, not served', app.netFails.some(f => /chart\.umd/.test(f)) && !app.served.at(-1).startsWith('chart'), [app.netFails, app.served]);
-
-// ----- the SRI check really runs on the served files: a changed Chart.js body is refused -----
-await app.block(); app.tamper = 'chart.umd.min.js';
-await app.load();
-ok('tampered chart.umd.min.js: served, refused by the browser (integrity), Chart undefined', app.served.includes('chart.umd.min.js (tampered)') && (await ev(`typeof Chart`)) === 'undefined' &&
-  app.bootLogs.some(l => /integrity/i.test(l) && /chart\.umd/.test(l)), [app.served, app.bootLogs]);
-app.tamper = null; await app.load();
-ok('...the untouched copy loads again (Chart 4.5.1)', (await ev(`typeof Chart==='function'&&Chart.version`)) === '4.5.1');
-
-// ----- a boot failure says what went wrong (supabase-js missing -> the app's notice, the failed request) -----
-await app.block(['*supabase.js*']);
-const bootErr = await app.load().then(() => null, e => e.message);
-ok('boot failure: clear error naming the notice and the failed supabase.js request, tried twice', !!bootErr && /did not boot/.test(bootErr) && /attempt 2/.test(bootErr) &&
-  /Không tải được thư viện Supabase/.test(bootErr) && /supabase\.js/.test(bootErr), bootErr);
-await app.block(); await app.load();
-ok('...and it boots again once the file is served', await ev(`!document.getElementById('login').hidden||!document.getElementById('app').hidden`));
+await vp(390, 844, true); await idle(); await ev(`fitTable()`); await idle(); await shot('dash-390x844.png');
+ok('phone: the layout is one column (every card as wide as the box)', await ev(`(()=>{const d=document.querySelector('${DSH} .dk').getBoundingClientRect();return [...document.querySelectorAll('${DSH} .dk-card')].every(c=>Math.abs(c.getBoundingClientRect().width-d.width)<2)})()`));
+await vp(1366, 768); await idle(); await ev(`fitTable()`);
+ok('other reports are still light and unaffected (Tình hình opens with the light table)', await (async () => { await click(`${X} input[name=bc][value=th]`); await idle(); return ev(`getComputedStyle(document.querySelector('${X} .table-wrap')).backgroundColor!=='rgb(42, 45, 94)'&&document.querySelector('${DSH}').hidden&&document.querySelectorAll('${X} .bc-body tbody tr').length>0`); })());
+ok('no console errors', app.errors().length === 0, app.logs);
 await done();
