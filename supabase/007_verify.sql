@@ -22,18 +22,21 @@ end $$;
 
 -- 0b. Postgres rejects transition tables on a trigger with more than one event. This is why 008 needs
 --     9 triggers (insert / update / delete x 3 tables) instead of 3. Uses a temp table: no lock on live tables.
-create temp table verify_007_t (id int) on commit drop;
 do $$
 begin
-  create trigger t after insert or update on pg_temp.verify_007_t referencing new table as new_rows
-    for each statement execute function private.bump_version();
-  raise exception 'FAIL 0b: a 2-event trigger with a transition table was accepted';
-exception when others then
-  if sqlerrm like '%more than one event%' then
-    raise notice 'PASS 0b: rejected (%): %', sqlstate, sqlerrm;
-  else
-    raise; -- any other error (including FAIL 0b) is shown as is
-  end if;
+  create temp table verify_007_t (id int) on commit drop; -- created and used inside this one statement
+  begin
+    create trigger t after insert or update on pg_temp.verify_007_t referencing new table as new_rows
+      for each statement execute function private.bump_version();
+    raise exception 'FAIL 0b: a 2-event trigger with a transition table was accepted';
+  exception when others then
+    if sqlerrm like '%more than one event%' then
+      raise notice 'PASS 0b: rejected (%): %', sqlstate, sqlerrm;
+    else
+      raise; -- any other error (including FAIL 0b) is shown as is
+    end if;
+  end;
+  drop table pg_temp.verify_007_t;
 end $$;
 
 select set_config('request.jwt.claims',

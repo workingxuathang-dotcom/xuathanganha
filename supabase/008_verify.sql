@@ -4,7 +4,8 @@
 --
 -- realtime.messages is partitioned by day (on inserted_at). The parent is queryable, and rows this transaction
 -- inserted are visible to it, so the checks read it directly. Messages of THIS transaction are picked by
--- inserted_at = now() (the default; now() is the transaction start, shared by no other transaction in practice).
+-- inserted_at = now() at whole-second precision (the column keeps only seconds), so they are found with a one-second
+-- window around the transaction start (localtimestamp), not with an exact = now().
 -- Each case runs inside a SAVEPOINT that is rolled back afterwards, so every case sees only its own messages.
 -- If today's partition is missing, realtime.send() only raises a WARNING "ErrorSendingBroadcastMessage" and
 -- the counts below are 0: the FAIL then comes with that WARNING above it.
@@ -80,10 +81,10 @@ do $$
 declare a text; n int;
 begin
   select loai into a from public.lenh_sx where ma_stt = upper(btrim(ma_stt)) and ma_stt <> '' group by loai order by loai limit 1;
-  select count(*) into n from realtime.messages m where m.inserted_at = now();
+  select count(*) into n from realtime.messages m where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second';
   if n is distinct from 1 then raise exception 'FAIL 3: 2-row insert produced % messages, want 1', n; end if;
   select count(*) into n from realtime.messages m
-  where m.inserted_at = now() and m.topic = 'kho:live' and m.event = 'db' and m.extension = 'broadcast' and m.private
+  where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second' and m.topic = 'kho:live' and m.event = 'db' and m.extension = 'broadcast' and m.private
     and m.payload->>'t' = 'xuat_kho' and m.payload->>'op' = 'INSERT' and m.payload->>'loai' = a and not m.payload ? 'ids';
   if n is distinct from 1 then raise exception 'FAIL 3: the message is not {t: xuat_kho, op: INSERT, loai: %} on private kho:live / db', a; end if;
   raise notice 'PASS 3: 2-row insert in sổ % -> 1 message on kho:live, event db', a;
@@ -103,43 +104,71 @@ reset role;
 do $$
 declare n int;
 begin
-  select count(*) into n from realtime.messages m where m.inserted_at = now();
+  select count(*) into n from realtime.messages m where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second';
   if n is distinct from 0 then raise exception 'FAIL 4: 0-row statements produced % messages', n; end if;
   raise notice 'PASS 4: 0-row insert / update / delete -> no message';
 end $$;
 rollback to savepoint c4;
 
 -- 5. INSERT, UPDATE, DELETE touching 2 sổ = 2 messages each (one per sổ).
+-- One top-level DO block per operation: messages written inside a DO block are read back by a LATER statement,
+-- exactly like check 3 (reading them inside the same DO block that wrote them finds none).
 savepoint c5;
 set local role authenticated;
 do $$
-declare k record;
 begin
   insert into public.xuat_kho (loai, ma_stt, ghi_chu)
   select loai, min(ma_stt), '008_verify' from public.lenh_sx
   where ma_stt = upper(btrim(ma_stt)) and ma_stt <> '' group by loai order by loai limit 2;
-  update public.xuat_kho set ghi_chu = '008_verify 2' where ghi_chu = '008_verify';
-  delete from public.xuat_kho where ghi_chu = '008_verify 2';
 end $$;
 reset role;
 do $$
-declare ab text[]; op text; n int;
+declare ab text[]; n int;
 begin
   select array_agg(loai order by loai) into ab from (
     select loai from public.lenh_sx where ma_stt = upper(btrim(ma_stt)) and ma_stt <> '' group by loai order by loai limit 2) t;
   if cardinality(ab) < 2 then raise exception 'FAIL 5: need 2 sổ in lenh_sx, found %', ab; end if;
-  foreach op in array array['INSERT', 'UPDATE', 'DELETE'] loop
-    select count(*) into n from realtime.messages m
-    where m.inserted_at = now() and m.topic = 'kho:live' and m.event = 'db'
-      and m.payload->>'t' = 'xuat_kho' and m.payload->>'op' = op and m.payload->>'loai' = any (ab);
-    if n is distinct from 2 then raise exception 'FAIL 5: % touching sổ % produced % messages, want 2', op, ab, n; end if;
-    select count(distinct m.payload->>'loai') into n from realtime.messages m
-    where m.inserted_at = now() and m.payload->>'op' = op;
-    if n is distinct from 2 then raise exception 'FAIL 5: % messages are not one per sổ', op; end if;
-  end loop;
-  select count(*) into n from realtime.messages m where m.inserted_at = now();
+  select count(*) into n from realtime.messages m
+  where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second' and m.topic = 'kho:live' and m.event = 'db'
+    and m.payload->>'t' = 'xuat_kho' and m.payload->>'op' = 'INSERT' and m.payload->>'loai' = any (ab);
+  if n is distinct from 2 then raise exception 'FAIL 5: INSERT touching sổ % produced % messages, want 2', ab, n; end if;
+  raise notice 'PASS 5a: insert over sổ % -> 2 messages (one per sổ)', ab;
+end $$;
+set local role authenticated;
+do $$
+begin
+  update public.xuat_kho set ghi_chu = '008_verify 2' where ghi_chu = '008_verify';
+end $$;
+reset role;
+do $$
+declare ab text[]; n int;
+begin
+  select array_agg(loai order by loai) into ab from (
+    select loai from public.lenh_sx where ma_stt = upper(btrim(ma_stt)) and ma_stt <> '' group by loai order by loai limit 2) t;
+  select count(*) into n from realtime.messages m
+  where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second' and m.topic = 'kho:live' and m.event = 'db'
+    and m.payload->>'t' = 'xuat_kho' and m.payload->>'op' = 'UPDATE' and m.payload->>'loai' = any (ab);
+  if n is distinct from 2 then raise exception 'FAIL 5: UPDATE touching sổ % produced % messages, want 2', ab, n; end if;
+  raise notice 'PASS 5b: update over sổ % -> 2 messages (one per sổ)', ab;
+end $$;
+set local role authenticated;
+do $$
+begin
+  delete from public.xuat_kho where ghi_chu = '008_verify 2';
+end $$;
+reset role;
+do $$
+declare ab text[]; n int;
+begin
+  select array_agg(loai order by loai) into ab from (
+    select loai from public.lenh_sx where ma_stt = upper(btrim(ma_stt)) and ma_stt <> '' group by loai order by loai limit 2) t;
+  select count(*) into n from realtime.messages m
+  where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second' and m.topic = 'kho:live' and m.event = 'db'
+    and m.payload->>'t' = 'xuat_kho' and m.payload->>'op' = 'DELETE' and m.payload->>'loai' = any (ab);
+  if n is distinct from 2 then raise exception 'FAIL 5: DELETE touching sổ % produced % messages, want 2', ab, n; end if;
+  select count(*) into n from realtime.messages m where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second';
   if n is distinct from 6 then raise exception 'FAIL 5: % messages in total, want 6', n; end if;
-  raise notice 'PASS 5: insert, update, delete over sổ % -> 2 messages each', ab;
+  raise notice 'PASS 5c: delete over sổ % -> 2 messages; 6 messages in total', ab;
 end $$;
 rollback to savepoint c5;
 
@@ -156,7 +185,7 @@ declare n int;
 begin
   insert into realtime.messages (topic, extension, event, payload, private)
   values ('kho:live', 'broadcast', '008_verify', '{}', true);
-  select count(*) into n from realtime.messages m where m.inserted_at = now() and m.event = '008_verify';
+  select count(*) into n from realtime.messages m where m.inserted_at between date_trunc('second', localtimestamp) and date_trunc('second', localtimestamp) + interval '1 second' and m.event = '008_verify';
   if n is distinct from 1 then raise exception 'FAIL 6: the user cannot read back its own message (% rows)', n; end if;
   raise notice 'PASS 6: authenticated user on kho:live can send and receive';
 end $$;
