@@ -42,11 +42,11 @@ const SO_NAME = { XCT: 'Xuất công trình', DC: 'Điều chuyển', GCN: 'Gia 
 const YS = CUR + '-01-01', YE = CUR + '-12-31';
 
 const INIT = `window.rpcLog=[];window.cfg={delay:null,err:false,lines:null};sessionStorage.removeItem('bc');window.openCalls=[];
-const LINES=${JSON.stringify(L)}, LENH_X=${LENH_X}, S=a=>a.reduce((t,v)=>t+v,0);
+const DLINES=${JSON.stringify(L)}, LENH_X=${LENH_X}, S=a=>a.reduce((t,v)=>t+v,0);
 window.handle=function(q){ if(!q.t.startsWith('rpc:'))return{data:[],error:null,count:0};
   const a=q.args||{},f=q.t.slice(4),r=q.ops.find(o=>o[0]==='range');rpcLog.push({f,args:JSON.parse(JSON.stringify(a)),range:r?[r[1],r[2]]:null});
   if(cfg.err)return{data:null,error:{message:'boom'}};
-  const lines=cfg.lines||LINES;
+  const lines=cfg.lines||DLINES;
   const rows=lines.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&(a.p_tu==null||(x.d!=null&&x.d>=a.p_tu))&&(a.p_den==null||(x.d!=null&&x.d<=a.p_den)));
   const grp=(key,tenOf)=>{const g=new Map();rows.forEach(x=>{const k=key(x);if(!g.has(k))g.set(k,[]);g.get(k).push(x)});
     return[...g].map(([k,xs])=>({nhom:k,ten:tenOf?xs[0].ten:null,so_phieu:new Set(xs.map(x=>x.loai+'|'+x.pxk)).size,so_dong:xs.length,sl:String(xs.length),kl:String(S(xs.map(x=>x.kl)))}))};
@@ -317,7 +317,7 @@ ok('back to the year: drawn again', (await count('.dk-hit')) === 12);
 // ---------- empty, no dated rows, error ----------
 await ev(`cfg.lines=[]`); await click(`${DSH} [data-act=reload]`); await idle();
 ok('nothing exported at all: "Chưa có dữ liệu xuất kho."', (await txt('.dk-msg')) === 'Chưa có dữ liệu xuất kho.' && (await count('.dk-hit')) === 0);
-await ev(`cfg.lines=LINES.filter(x=>!x.d)`); await click(`${DSH} [data-act=reload]`); await idle();
+await ev(`cfg.lines=DLINES.filter(x=>!x.d)`); await click(`${DSH} [data-act=reload]`); await idle();
 ok('only rows without Ngày XK: a message saying so, and the footnote counts them', (await txt('.dk-msg')).startsWith('Chưa có dòng xuất kho nào có Ngày XK') && (await txt('.dk-foot span')).includes('không gồm 3 dòng'), await txt('.dk-msg'));
 await ev(`cfg.lines=null;cfg.err=true`); await click(`${DSH} [data-act=reload]`); await idle();
 ok('server error: Vietnamese message, dashboard cleared', /Lỗi máy chủ: boom/.test(await status()) && (await ev(`document.querySelector('${DSH}').innerHTML`)) === '', await status());

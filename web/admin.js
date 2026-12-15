@@ -1,6 +1,7 @@
 'use strict';
 // admin.js: user management and activity log screens. Registers hooks (see HOOKS in core.js). Loaded before app.js.
-// Role gating, activity reporting, "Người dùng" and "Nhật ký hoạt động". Everything lives in one function: no globals but state.role.
+// Role gating, activity reporting, "Người dùng" and "Nhật ký hoạt động". Everything lives in one function: no globals but state.role and ADM_ROLES.
+// Root is the only one who may open the log, and admin never gets a root row (SCREEN_ROLES, listFor).
 // Text that comes from the log or the user list is untrusted: it only ever goes in through textContent (the h() helper).
 (() => {
 const RANK = { root: 0, admin: 1, user: 2 };
@@ -8,7 +9,17 @@ const ROLE_NAME = { root: 'Root', admin: 'Admin', user: 'Người dùng' };
 const SRC_NAME = { app: 'App', import: 'Import', sql: 'SQL' };
 const MIN_PW = 10;
 const adm = { role: null, email: '', gen: 0, busy: false, users: [], reqU: 0, lg: { built: false, page: 0, count: 0, req: 0, rows: [] }, usersBuilt: false };
-const staff = () => adm.role === 'root' || adm.role === 'admin';
+// Who may open each admin screen: the ONE place. The sidebar (MODULES in app.js) can read it as ADM_ROLES.nhatky etc.; the server still has the
+// last word (RLS: the log is readable by root only, and root rows are never sent to an admin, see 013_root_an.sql).
+const SCREEN_ROLES = window.ADM_ROLES = { nguoidung: ['root', 'admin'], nhatky: ['root'] };
+const can = tab => !!adm.role && (SCREEN_ROLES[tab] || []).includes(adm.role);
+// Admin never gets a root row (the server already leaves it out; this is the second lock), nor a creator that is a root.
+function listFor(list) {
+  list = list || [];
+  if (adm.role === 'root') return list;
+  const roots = new Set(list.filter(u => u.role === 'root').map(u => u.email));
+  return list.filter(u => u.role !== 'root').map(u => roots.has(u.created_by) ? { ...u, created_by: null } : u);
+}
 
 // ---------- helpers ----------
 // h('td', { class: 'x', title: t }, 'text', childNode): attributes by setAttribute, strings as text nodes (never HTML).
@@ -56,6 +67,8 @@ function setRole(role) {
   adm.role = state.role = role;
   document.body.dataset.role = role || 'none';
   $$('[data-roles]').forEach(e => { e.hidden = !(role && e.dataset.roles.split(',').includes(role)); });
+  for (const t in SCREEN_ROLES) { const b = $('#tab-' + t); if (b && b.parentElement) b.parentElement.hidden = !can(t); } // a screen the role may not open is not even in the menu
+  runHooks('role', role); // collab.js: who we are decides what it may announce
 }
 function closeDialog() { // #dlg is outside #app: a dialog (with a typed password) must not outlive the session or sit over the gate
   const d = $('#dlg');
@@ -97,10 +110,10 @@ async function loadRole(session) {
   if (g !== adm.gen) return; // signed out, or in again, meanwhile
   if (err) { setRole(null); return gate('Không kiểm tra được quyền', [viErr(err), 'Bấm Thử lại, hoặc đăng xuất.'], gateBtns(true)); }
   setRole(role);
-  if (!role) return gate('Tài khoản chưa được cấp quyền', ['Tài khoản ' + adm.email + ' chưa được cấp quyền dùng ứng dụng.', 'Liên hệ quản trị viên.'], gateBtns(false));
+  if (!role) { runHooks('role', 'none'); return gate('Tài khoản chưa được cấp quyền', ['Tài khoản ' + adm.email + ' chưa được cấp quyền dùng ứng dụng.', 'Liên hệ quản trị viên.'], gateBtns(false)); } // answered, and not root: collab may announce it
   ungate();
   report('dang_nhap');
-  if (staff()) onTab(state.tab); else if (state.tab === 'nguoidung' || state.tab === 'nhatky') showTab('lsx');
+  if (can(state.tab)) onTab(state.tab); else if (SCREEN_ROLES[state.tab]) showTab('lsx'); // a screen this role may not open: back to Lệnh SX
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('#adm-gate [data-act]');
@@ -108,6 +121,7 @@ document.addEventListener('click', e => {
   if (b.dataset.act === 'retry') loadRole({ user: { email: adm.email } });
   else signOut(b);
 });
+HOOKS.role = HOOKS.role || []; // runHooks('role', role) from setRole; collab.js listens
 HOOKS.login.push(loadRole);
 HOOKS.logout.push(() => {
   adm.gen++;
@@ -221,7 +235,7 @@ async function loadUsers() {
   try { data = await rpc('nguoi_dung_ds'); } catch (e) { error = e; }
   if (n !== adm.reqU || g !== adm.gen) return; // a newer load, or another person, meanwhile
   if (error) { st.className = 'status error'; st.textContent = admErr(error); return; }
-  adm.users = data || [];
+  adm.users = listFor(data);
   renderUsers();
   st.textContent = adm.users.length + ' người dùng.';
   refit();
@@ -482,8 +496,8 @@ function prune() {
 
 // ---------- screens ----------
 function onTab(tab) {
-  if (tab !== 'nguoidung' && tab !== 'nhatky') return;
-  if (!staff()) { if (adm.role) $('#panel-' + tab).replaceChildren(h('p', { class: 'error' }, 'Không đủ quyền.')); return; } // role not known yet: loadRole opens it
+  if (!SCREEN_ROLES[tab]) return;
+  if (!can(tab)) { if (adm.role) $('#panel-' + tab).replaceChildren(h('p', { class: 'error' }, 'Không đủ quyền.')); return; } // role not known yet: loadRole opens it
   (tab === 'nguoidung' ? openUsers : openLog)();
 }
 HOOKS.tab.push(onTab);

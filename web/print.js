@@ -19,7 +19,7 @@ const LOADERS = {
   },
   async bangke(key, loai) {
     const rows = await fetchAll(() => db.from('v_xuat_kho').select('*').eq('loai', loai).ilike('tham_chieu', likeExact(key)).order('id'));
-    return rows.length ? renderBangKe(rows) : null;
+    return rows.length ? renderBangKe(rows, loai) : null;
   }
 };
 
@@ -50,6 +50,8 @@ function setupPrint(form) {
   form.elements.key.addEventListener('input', () => { delete form.dataset.loai; });
   form.addEventListener('submit', e => { e.preventDefault(); printLoad[kind](form.elements.key.value.trim(), false, form.dataset.loai || state.loai); });
   pb.addEventListener('click', () => window.print());
+  form.insertAdjacentHTML('afterbegin', '<button class="btn" type="button" data-act="back" hidden>Quay lại Xuất kho</button>'); // in the no-print toolbar: never on paper
+  $('[data-act=back]', form).addEventListener('click', printBack);
 }
 
 // Excel "fit to page width": shrink the sheet only when its table is wider than the paper.
@@ -98,16 +100,16 @@ function renderPhieu(h, lines, loai) {
     '</table></div></div>';
 }
 
-const BK_H = ['Stt', 'Ngày XK', 'Số PXK', 'Mã CT', 'Tên CT', 'Hạng Mục', 'Mặt hàng', 'Quy cách', 'Chiều dài', 'ĐVT', 'SL xuất',
-  'Trọng lượng riêng', 'Tổng KL đã xuất đi', 'Số lệnh/ yêu cầu', 'Bộ phận/Đơn vị nhận', 'Ghi chú'];
+const BK_H = ['Stt', 'Ngày XK', 'Số PXK', 'Mã CT', 'Tên CT', 'Hạng mục', 'Mặt hàng', 'Quy cách', 'Chiều dài', 'ĐVT', 'SL xuất',
+  'Trọng lượng riêng (kg/ĐVT)', 'Tổng KL đã xuất đi (kg)', 'Số lệnh/ yêu cầu', 'Bộ phận/Đơn vị nhận', 'Ghi chú'];
 
 // Minimum widths for the wrapping text columns, so they do not collapse to one word per line.
 const BK_W = { 4: '2.2cm', 5: '1.5cm', 6: '2.2cm', 14: '1.8cm', 15: '1.4cm' };
 
-function renderBangKe(rows) {
+function renderBangKe(rows, loai) {
   const td = v => '<td>' + esc(v) + '</td>', tn = v => '<td class="n">' + esc(num(v)) + '</td>';
   const nw = v => '<td class="nw">' + esc(v) + '</td>';
-  return '<div class="fit"><h1 class="bk-title">BẢNG KÊ XUẤT HÀNG THÀNH PHẨM - BÁN THÀNH PHẨM ( GCN )</h1>' +
+  return '<div class="fit"><h1 class="bk-title">BẢNG KÊ XUẤT HÀNG THÀNH PHẨM - BÁN THÀNH PHẨM ( ' + esc((SO[loai] || loai).toLocaleUpperCase('vi')) + ' )</h1>' +
     '<div class="bk-meta"><span>Bộ phận: Kho DDC - An Hạ</span><span>Ngày báo cáo: ' + today() + '</span></div>' +
     '<table class="bk"><thead><tr>' + BK_H.map((x, i) => '<th>' + (BK_W[i] ? '<div style="min-width:' + BK_W[i] + '">' + x + '</div>' : x) + '</th>').join('') + '</tr></thead><tbody>' +
     rows.map((r, i) => '<tr><td class="n">' + (i + 1) + '</td>' + nw(vnDate(r.ngay_xk)) + nw(r.so_pxk) + nw(r.ma_ct) + td(r.ten_ct) +
@@ -118,12 +120,37 @@ function renderBangKe(rows) {
 }
 
 // "In phiếu": open the In phiếu XK tab on exactly this stored Số PXK of exactly this sổ (no trim, no case-insensitive
-// lookup). The header sổ is left alone, so add rows being typed stay.
-function openPhieu(so, loai) {
+// lookup). The header sổ is left alone, so add rows being typed stay. from: the list icon it was opened with, if any.
+function openPhieu(so, loai, from) {
   const f = $('form[data-print=phieu]');
   f.elements.key.value = so;
   f.dataset.loai = loai;
-  showTab('phieu');
-  ($('#tab-phieu').offsetParent ? $('#tab-phieu') : f.elements.key).focus(); // the nav is a closed drawer on a phone
+  openPrintTab('phieu', from);
   printLoad.phieu(so, true, loai);
+}
+// "In bảng kê" for one Tham chiếu of that sổ (matched like a typed key).
+function openBangKe(tc, loai, from) {
+  const f = $('form[data-print=bangke]');
+  f.elements.key.value = tc;
+  f.dataset.loai = loai;
+  openPrintTab('bangke', from);
+  printLoad.bangke(tc, false, loai);
+}
+// Opened from an icon in the Xuất kho list: remember the row and the scroll, so "Quay lại Xuất kho" lands on the same page.
+let printFrom = null;
+function openPrintTab(kind, from) {
+  const wrap = from && $('.table-wrap', from.closest('.panel'));
+  printFrom = from ? { id: from.closest('tr').dataset.id, act: from.dataset.act, top: wrap.scrollTop, left: wrap.scrollLeft } : null;
+  $$('form[data-print] [data-act=back]').forEach(b => { b.hidden = !printFrom; });
+  showTab(kind);
+  ($('#tab-' + kind).offsetParent ? $('#tab-' + kind) : $('form[data-print=' + kind + ']').elements.key).focus(); // the nav is a closed drawer on a phone
+}
+function printBack() {
+  const f = printFrom;
+  if (!f) return;
+  showTab('xk'); // not reloaded unless stale: the page, rows and search are kept
+  const wrap = $('#panel-xk .table-wrap'), b = $('#panel-xk tr[data-id="' + CSS.escape(f.id) + '"] [data-act=' + f.act + ']');
+  wrap.scrollTop = f.top;
+  wrap.scrollLeft = f.left;
+  if (b) b.focus({ preventScroll: true });
 }

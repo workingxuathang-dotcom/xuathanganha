@@ -40,7 +40,7 @@ const helpers = app => ({
   await click(L + ' [data-act=add]'); await idle();
   const cells = await ev(`(()=>{const tr=document.querySelector('${L} tbody tr');const ths=[...document.querySelectorAll('${L} thead th')].map(t=>t.textContent);
     return [tr.classList.contains('addrow'),[...tr.children].map((td,i)=>ths[i]+(td.querySelector('input')?'=['+td.querySelector('input').name+':'+td.querySelector('input').type+']':td.classList.contains('act')?'=(Lưu/Hủy)':'=(read-only)')).join(' | ')]})()`);
-  ok('lsx: the add row is the first tbody row, one typed input per column, Lưu/Hủy first', cells[0] && cells[1] === 'Thao tác=(Lưu/Hủy) | Số Lệnh SX=[so_lenh_sx:text] | Ngày ban hành lệnh=[ngay_ban_hanh:text] | Số lần ban hành=[so_lan_ban_hanh:text] | Mã CT=[ma_ct:text] | Tên CT=[ten_ct:text] | Hạng Mục=[hang_muc:text] | Đơn vị gia công=[don_vi_gia_cong:text] | Loại hình sản xuất=[loai_hinh_sx:text] | Mã STT=[ma_stt:text] | Chủng loại=[chung_loai:text] | Tên mặt hàng=[ten_mat_hang:text] | Quy cách=[quy_cach:text] | Chiều dài=[chieu_dai:text] | ĐVT=[dvt:text] | Số lượng=[so_luong:text] | Trọng lượng riêng=[trong_luong_rieng:text] | Tổng khối lượng=[tong_khoi_luong:text] | Ghi chú=[ghi_chu:text]', cells);
+  ok('lsx: the add row is the first tbody row, one typed input per column, Lưu/Hủy first', cells[0] && cells[1] === 'Thao tác=(Lưu/Hủy) | Số Lệnh SX=[so_lenh_sx:text] | Ngày ban hành lệnh=[ngay_ban_hanh:text] | Số lần ban hành=[so_lan_ban_hanh:text] | Mã CT=[ma_ct:text] | Tên CT=[ten_ct:text] | Hạng mục=[hang_muc:text] | Đơn vị gia công=[don_vi_gia_cong:text] | Loại hình sản xuất=[loai_hinh_sx:text] | Mã STT=[ma_stt:text] | Chủng loại=[chung_loai:text] | Tên mặt hàng=[ten_mat_hang:text] | Quy cách=[quy_cach:text] | Chiều dài=[chieu_dai:text] | ĐVT=[dvt:text] | Số lượng=[so_luong:text] | Trọng lượng riêng (kg/ĐVT)=[trong_luong_rieng:text] | Tổng KL (kg)=[tong_khoi_luong:text] | Ghi chú=[ghi_chu:text]', cells);
   ok('lsx: focus on Số Lệnh SX, Mã STT prefilled T0042', (await focused()) === 'so_lenh_sx' && (await val(L, 'ma_stt')) === 'T0042');
   const order = [await focused()];
   for (let i = 0; i < 8; i++) { await key('Tab'); order.push(await focused() + ':' + await ev(`document.activeElement.type`)); }
@@ -52,7 +52,10 @@ const helpers = app => ({
   await key('Tab'); await type('10');
   ok('lsx: Tab from Số lượng goes to Trọng lượng riêng (typed 10)', (await focused()) === 'trong_luong_rieng' && (await val(L, 'trong_luong_rieng')) === '10');
   await ev(`document.querySelector('${L} .addrow [name=ghi_chu]').focus()`); await key('Tab');
-  ok('lsx: Tab from the last cell (Ghi chú) wraps to the first', (await focused()) === 'so_lenh_sx');
+  ok('lsx: Tab from the last cell of the last row adds a new row and focuses its first cell (no wrap, no leaving the grid)', (await focused()) === 'so_lenh_sx' && (await ev(`document.querySelectorAll('${L} tr.addrow').length`)) === 2 && await ev(`document.activeElement.closest('tr')===document.querySelectorAll('${L} tr.addrow')[1]`));
+  await ev(`document.querySelector('${L} tr.addrow [name=so_lenh_sx]').focus()`); await key('Tab', 8);
+  ok('lsx: Shift+Tab on the very first cell stays there', (await focused()) === 'so_lenh_sx' && await ev(`document.activeElement.closest('tr')===document.querySelector('${L} tr.addrow')`));
+  await ev(`document.querySelectorAll('${L} tr.addrow')[1].querySelector('input').focus()`); await key('Escape'); await idle(); // the clean second row goes, no confirm
   await shot('07-inline-lsx.png');
   await key('Enter'); await idle();
   ok('lsx Enter: insert payload (date = today, Tổng KL = SL x TLR, empty -> null, loai GCN)', JSON.stringify(await ev(`inserts.at(-1)`)) === JSON.stringify({ t: 'lenh_sx', payload: [{ so_lenh_sx: 'LSX-<b>9', ngay_ban_hanh: '2026-12-14', so_lan_ban_hanh: null, ma_ct: null, ten_ct: null, hang_muc: null, don_vi_gia_cong: null, loai_hinh_sx: null, ma_stt: 'T0042', chung_loai: null, ten_mat_hang: 'Bản mã', quy_cach: null, chieu_dai: null, dvt: null, so_luong: 4, trong_luong_rieng: 10, tong_khoi_luong: 40, ghi_chu: null, loai: 'GCN' }] }), await ev(`inserts.at(-1)`));

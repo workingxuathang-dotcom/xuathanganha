@@ -30,8 +30,8 @@ const DRAG = `(w=>w.scrollTop+','+w.scrollLeft)(document.querySelector('${X} .ta
   ok('Ctrl+C copies the block as TSV, date as ISO', cp === Array(3).fill('BK-12\t2026-12-01\tPXK-01').join('\r\n'), cp);
 
   // numbers: displayed vi-VN, copied raw
-  const pn = await cellXY(3, 'Tổng khối lượng');
-  const shown = await ev(`document.querySelectorAll('${X} tbody tr')[3].cells[${await colIdx('Tổng khối lượng')}].textContent`);
+  const pn = await cellXY(3, 'Tổng KL (kg)');
+  const shown = await ev(`document.querySelectorAll('${X} tbody tr')[3].cells[${await colIdx('Tổng KL (kg)')}].textContent`);
   await mouse('mousePressed', pn); await mouse('mouseReleased', pn);
   cp = await copy();
   ok('single cell: shown ' + shown + ', copied raw 1130.4', (await nsel()) === 1 && cp === '1130.4', cp);

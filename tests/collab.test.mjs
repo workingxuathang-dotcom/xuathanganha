@@ -1,14 +1,17 @@
 // Multi-user collaboration (web/collab.js) against a fake Realtime channel (cdp.mjs: rt.*): presence strip, focus outline,
 // Sửa row lock (blocks Sửa / Xóa, 10-minute release on a moved clock), live refresh on db events, add-row counter,
-// presence throttle, nothing typed is ever sent, and the app still works when realtime fails or is missing.
+// presence throttle, typed values travel ONLY in 'cells' messages (never in presence, lock, res, act, focus), and the app still works when realtime fails or is missing.
 import { openApp, ok, done, sleep } from './cdp.mjs';
 
-const INIT = `window.ver='A';window.alert=m=>{window.lastAlert=m};
+// The account has a role now (window.role, 'admin' unless a test changes it): collab.js sends nothing until admin.js knows the role,
+// because root must never announce itself under its own e-mail (see the "root is invisible" section below).
+const INIT = `window.ver='A';window.alert=m=>{window.lastAlert=m};window.role='admin';
 window.handle=q=>{const rows=[11,12,13].map((id,i)=>({id,version:id===12?ver.charCodeAt(0):1,loai:'GCN',so_pxk:id===13?'':'PXK-1',ma_stt:'T000'+(i+1),so_lenh_sx:ver+id,so_luong:1}));
+  if(q.t==='rpc:vai_tro_cua_toi')return{data:window.role,error:null};
   return q.t==='lenh_sx'||q.t.startsWith('v_')?{data:rows,error:null,count:3}:{data:[],error:null,count:0};};
 window.me={user:{id:'u',email:'an@x.vn'}};`;
 const app = await openApp({ fake: INIT });
-const { ev, idle, waitFor } = app;
+const { ev, idle, waitFor, key } = app;
 const colorOf = async email => ev(`(()=>{const e=document.createElement('i');e.style.color=collabColor(${JSON.stringify(email)});document.body.append(e);const c=getComputedStyle(e).color;e.remove();return c})()`);
 const row = id => `document.querySelector('#panel-lsx tr[data-id="${id}"]')`;
 const peer = (extra = {}) => ({ email: 'binh@x.vn', tab: 'lsx', loai: 'GCN', adds: { lsx: 0, bg: 0, xk: 0 }, locks: [], ...extra });
@@ -16,6 +19,7 @@ const lastTrack = () => ev(`rt.tracked[rt.tracked.length-1]&&rt.tracked[rt.track
 
 // ----- start -----
 await ev(`runHooks('login',me)`);
+await idle(); // the role (admin) arrives; collab.js announces nothing before that
 ok('login hook opens private channels kho:presence and kho:live', await ev(`rt.made.join()==='kho:presence,kho:live'&&rt.chs['kho:presence'].opts.config.private===true&&rt.chs['kho:live'].opts.config.private===true`));
 ok('status dot is "wait" until both channels are subscribed', (await ev(`document.querySelector('#cx-dot').dataset.s`)) === 'wait');
 await ev(`rt.up()`);
@@ -93,6 +97,57 @@ await ev(`rt.sent.length=0;showTab('bg')`);
 ok('leaving the tab clears my selection for the others (rid null)', await ev(`rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.rid===null)`));
 await ev(`showTab('lsx')`);
 
+// ----- the keyboard moves my selection too (Google Sheets style), same message -----
+await ev(`document.getElementById('app').inert=false`); // this file never gives the fake account a role, so admin.js keeps the app inert: real focus needs it live
+const lastFocus = () => ev(`rt.sent.filter(x=>x.msg.event==='focus').pop()?.msg.payload`);
+const press = async (k, mods = 0) => { // let an earlier throttled send (a click's trailing timer) finish first, or it would eat this key's leading send
+  await waitFor(`!collab.selT`); await ev(`rt.sent.length=0;collab.lastSel=-1e12`); await key(k, mods);
+  await waitFor(`rt.sent.some(x=>x.msg.event==='focus')`, 3000).catch(() => { }); await sleep(200); await waitFor(`!collab.selT`).catch(() => { }); return lastFocus(); };
+const ncols = await ev(`gridOf('lsx').cols.length`);
+const at = (m, rid, c, rid2 = rid, c2 = c) => m && m.tab === 'lsx' && m.rid === rid && m.c === c && m.rid2 === rid2 && m.c2 === c2;
+await md(12, 1);
+let m = await press('ArrowDown');
+ok('ArrowDown: selection moves to the next row and is sent (ids and columns only)', at(m, 13, 1) && JSON.stringify(Object.keys(m).sort()) === JSON.stringify(['c', 'c2', 'id', 'loai', 'rid', 'rid2', 'tab']), m);
+ok('...and the cell is painted here', await ev(`${cell(13, 1)}.classList.contains('sel')&&!${cell(12, 1)}.classList.contains('sel')`));
+ok('ArrowUp', at(await press('ArrowUp'), 12, 1));
+ok('ArrowRight', at(await press('ArrowRight'), 12, 2));
+ok('ArrowLeft', at(await press('ArrowLeft'), 12, 1));
+ok('Tab: next cell', at(await press('Tab'), 12, 2));
+ok('Shift+Tab: previous cell', at(await press('Tab', 8), 12, 1));
+ok('Enter: down', at(await press('Enter'), 13, 1));
+ok('Shift+Enter: up', at(await press('Enter', 8), 12, 1));
+ok('Home: first column', at(await press('Home'), 12, 0));
+ok('End: last column', at(await press('End'), 12, ncols - 1));
+ok('PageUp: first row of the page', at(await press('PageUp'), 11, ncols - 1));
+ok('PageDown: last row', at(await press('PageDown'), 13, ncols - 1));
+await md(11, 2);
+ok('Shift+ArrowDown: the block grows from the anchor, both corners are sent', at(await press('ArrowDown', 8), 11, 2, 12, 2));
+ok('Shift+ArrowRight: the far corner moves on', at(await press('ArrowRight', 8), 11, 2, 12, 3));
+ok('a plain arrow after a range: one cell again', (m => m && m.rid === m.rid2 && m.c === m.c2)(await press('ArrowDown')));
+ok('PageDown from there: the last row, the same column (no move past the end)', at(await press('PageDown'), 13, 2));
+await md(13, ncols - 1);
+ok('Tab on the very last cell is left to the browser (the keyboard can leave the table)', await ev(`(e=>{document.body.dispatchEvent(e);return !e.defaultPrevented})(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}))`));
+await md(11, 0);
+ok('Shift+Tab on the very first cell is left to the browser too', await ev(`(e=>{document.body.dispatchEvent(e);return !e.defaultPrevented})(new KeyboardEvent('keydown',{key:'Tab',shiftKey:true,bubbles:true,cancelable:true}))`));
+// a burst of key presses inside one task: throttled like the mouse, the last position wins
+await md(11, 0);
+await ev(`rt.sent.length=0;collab.lastSel=-1e12;(()=>{for(let i=0;i<6;i++)document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))})()`);
+await waitFor(`rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.c===6)`, 5000);
+const kb = await ev(`rt.sent.filter(x=>x.msg.event==='focus').map(x=>x.msg.payload)`);
+ok('a burst of key presses is throttled (<= 2 messages) and the last one wins', kb.length <= 2 && kb.at(-1).c === 6 && kb.at(-1).rid === 11, kb);
+// no selection and the table focused: an arrow starts at the first cell
+await ev(`clearSel();document.querySelector('#panel-lsx .table-wrap').focus()`);
+ok('table focused, nothing selected: ArrowDown starts at the first cell and tells the others', at(await press('ArrowDown'), 11, 0));
+// add rows: moving the keyboard focus into one ends my block for the others (an unsaved row has no row id to show)
+await ev(`document.activeElement.blur()`);
+await md(12, 1);
+await ev(`rt.sent.length=0;collab.lastSel=-1e12;document.querySelector('#panel-lsx [data-act=add]').click()`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow input')`);
+ok('focus goes into an add row: my selection is cleared for the others (rid null), also here', await ev(`document.activeElement.closest('tr.addrow')&&!cellSel.a&&rt.sent.some(x=>x.msg.event==='focus'&&x.msg.payload.rid===null)`));
+await ev(`rt.sent.length=0;collab.lastSel=-1e12`); await key('ArrowDown'); await key('Tab');
+ok('keys inside the add row never select list cells nor send a row id', await ev(`!cellSel.a&&rt.sent.filter(x=>x.msg.event==='focus').every(x=>x.msg.payload.rid===null)`));
+await ev(`cancelAll('lsx')`); await idle();
+
 // ----- row lock -----
 const btns = id => ev(`[...${row(id)}.querySelectorAll('button')].map(b=>b.disabled)`);
 await ev(`rt.bcast('lock',{id:'p1',email:'bình@x.vn',tab:'lsx',rid:12,on:true})`);
@@ -159,8 +214,9 @@ ok('presence is tracked at most once per 7.5 s (a burst of changes sends one tra
 ok('my pending add row is counted, not shown: adds.lsx === 2', (await lastTrack()).adds.lsx === 2, await lastTrack());
 await ev(`openForm('lsx',state.lists.lsx.rows[0]);(f=>{f.value='SECRET-456';f.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('#dlg [name=so_lenh_sx]'))`);
 await ev(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').dispatchEvent(new FocusEvent('focusin',{bubbles:true}));document.getElementById('dlg').close();collab.lastTrack=-1e12;collabTouch()`);
-const wire = await ev(`JSON.stringify([rt.tracked,rt.sent])`);
-ok('nothing typed (SECRET-123 / SECRET-456) is in any track or broadcast', !wire.includes('SECRET') && wire.length > 100);
+await sleep(250); // the live 'cells' message goes out ~100 ms after typing
+const wire = await ev(`JSON.stringify([rt.tracked,rt.sent.filter(x=>x.msg.event!=='cells')])`);
+ok('typed values (SECRET-123 / SECRET-456) are in no track and in no broadcast except "cells"; the Sửa dialog text is never sent', !wire.includes('SECRET') && wire.length > 100 && await ev(`rt.sent.some(x=>x.msg.event==='cells'&&JSON.stringify(x.msg.payload).includes('SECRET-123'))&&!JSON.stringify(rt.sent).includes('SECRET-456')`));
 await ev(`document.querySelectorAll('#panel-lsx tr.addrow').forEach(dropRow);0`);
 
 // ----- a row another user saved flashes in their colour -----
@@ -183,10 +239,11 @@ await ev(`rt.peers({})`);
 // ----- the whole phiếu (Số PXK) is held, across the 3 sổ -----
 await ev(`showTab('xk')`);
 await waitFor(`document.querySelector('#panel-xk tr[data-id="11"]')`); await idle();
-const xb = id => ev(`[...document.querySelector('#panel-xk tr[data-id="${id}"]').querySelectorAll('button')].map(b=>b.disabled)`);
+const xb = id => ev(`[...document.querySelector('#panel-xk tr[data-id="${id}"]').querySelectorAll('button[data-act=edit], button[data-act=del]')].map(b=>b.disabled)`); // Sửa / Xóa; the print icons are checked below
 const badge = id => ev(`(b=>b&&b.textContent)(document.querySelector('#panel-xk tr[data-id="${id}"] .cx-badge'))`);
 await ev(`rt.bcast('plock',{id:'p1',email:'bình@x.vn',pxk:'PXK-1',on:true})`);
 ok('another user holds PXK-1: Sửa and Xóa are disabled on every line of that phiếu, with "đang được bình giữ"', JSON.stringify(await xb(11)) === '[true,true]' && JSON.stringify(await xb(12)) === '[true,true]' && (await badge(11)) === 'đang được bình giữ' && (await badge(12)) === 'đang được bình giữ');
+ok('...but the print icons of a held phiếu stay enabled (printing is allowed for everyone)', await ev(`(b=>b.length>0&&b.every(x=>!x.disabled))([...document.querySelectorAll('#panel-xk tr[data-id="11"] .pbtn')])`));
 ok('...a line of another phiếu, or with no Số PXK yet, is free', JSON.stringify(await xb(13)) === '[false,false]' && (await badge(13)) === null);
 await ev(`setLoai('XCT')`); await waitFor(`document.querySelector('#panel-xk tr[data-id="11"]')`); await idle();
 ok('...the same in another sổ (the PXK series is shared)', JSON.stringify(await xb(11)) === '[true,true]' && JSON.stringify(await xb(12)) === '[true,true]');
@@ -221,7 +278,7 @@ ok('a line with no Số PXK is held by row only (no phiếu lock)', (await pl())
 await ev(`document.getElementById('dlg').close()`);
 await ev(`rt.sent.length=0;collab.lastTrack=-1e12;addRow('xk');(i=>{i.value='PXK-9';i.dispatchEvent(new Event('input',{bubbles:true}))})([...document.querySelectorAll('#panel-xk tr.addrow [name=so_pxk]')].pop());
   (i=>{i.value='SECRET-GHI';i.dispatchEvent(new Event('input',{bubbles:true}))})([...document.querySelectorAll('#panel-xk tr.addrow [name=ma_stt]')].pop())`);
-ok('add rows typed into a Số PXK hold that phiếu (only the Số PXK and seconds left are sent)', JSON.stringify(await pl()) === JSON.stringify([{ id: await ev(`collab.id`), email: 'an@x.vn', pxk: 'PXK-9', on: true, left: 600 }]) && !(await ev(`JSON.stringify(rt.sent)`)).includes('SECRET-GHI'), await pl());
+ok('add rows typed into a Số PXK hold that phiếu (only the Số PXK and seconds left are sent)', JSON.stringify(await pl()) === JSON.stringify([{ id: await ev(`collab.id`), email: 'an@x.vn', pxk: 'PXK-9', on: true, left: 600 }]) && !(await ev(`JSON.stringify(rt.sent.filter(x=>x.msg.event!=='cells'))`)).includes('SECRET-GHI'), await pl());
 await ev(`rt.sent.length=0;collab.now=()=>__real()+11*60000;collab.sweep()`);
 ok('...and let go after 10 minutes without activity (and not taken again by the timer)', (await pl()).at(-1).pxk === 'PXK-9' && (await pl()).at(-1).on === false);
 await ev(`collab.now=__real;document.querySelectorAll('#panel-xk tr.addrow').forEach(dropRow);collabTouch()`);
@@ -264,7 +321,7 @@ await ev(`collab.now=()=>__t0+40000;rt.bcast('plock',{id:'p1',pxk:'PXK-1',on:fal
 // what I send
 await ev(`rt.sent.length=0;collab.lastTrack=-1e12;addRow('lsx');(i=>{i.value='SECRET-JKL';i.dispatchEvent(new Event('input',{bubbles:true}))})([...document.querySelectorAll('#panel-lsx tr.addrow [name=ma_stt]')].pop())`);
 const act = () => ev(`rt.sent.filter(x=>x.msg.event==='act').map(x=>x.msg.payload)`);
-ok('my add rows are announced as {id, email, tab, n, left:600}: counts and seconds, nothing typed, no absolute time', JSON.stringify(Object.keys((await act())[0]).sort()) === '["email","id","left","n","tab"]' && (await act())[0].n === 1 && (await act())[0].left === 600 && !(await ev(`JSON.stringify(rt.sent)`)).includes('SECRET'), await act());
+ok('my add rows are announced as {id, email, tab, n, left:600}: counts and seconds, nothing typed, no absolute time', JSON.stringify(Object.keys((await act())[0]).sort()) === '["email","id","left","n","tab"]' && (await act())[0].n === 1 && (await act())[0].left === 600 && !(await ev(`JSON.stringify(rt.sent.filter(x=>x.msg.event!=='cells'))`)).includes('SECRET'), await act());
 await ev(`collab.now=()=>__t0+40000+25000;(i=>i.dispatchEvent(new Event('input',{bubbles:true})))(document.querySelector('#panel-lsx tr.addrow [name=ma_stt]'))`);
 ok('while I keep working it is re-announced (every 20 s) with the seconds left reset', (await act()).length === 2 && (await act())[1].left === 600);
 await ev(`collab.now=()=>__t0+40000+25000+300000;collab.sweep()`);
@@ -272,6 +329,37 @@ ok('five idle minutes later the countdown I would show others is 05:00 (left = 3
 await ev(`rt.sent.length=0;collab.now=()=>__t0+40000+25000+601000;collab.sweep()`);
 ok('after 10 idle minutes I let go (n:0)', (await act()).at(-1).n === 0);
 await ev(`collab.now=__real;document.querySelectorAll('#panel-lsx tr.addrow').forEach(dropRow);collabTouch()`);
+
+// ----- an open add-row area is activity from the moment it opens, typed in or not -----
+await ev(`collab.now=__real;rt.sent.length=0`);
+const acts2 = () => ev(`rt.sent.filter(x=>x.msg.event==='act').map(x=>x.msg.payload)`);
+await ev(`state.lists.lsx.nextNum=null;document.querySelector('#panel-lsx [data-act=add]').click()`);
+let a2 = await acts2();
+ok('Thêm with nothing typed (only the seeded Mã STT): "act" {tab lsx, n 1, left 600} is sent at once', a2.length === 1 && a2[0].tab === 'lsx' && a2[0].n === 1 && a2[0].left === 600 && !(await ev(`document.querySelector('#panel-lsx tr.addrow').dataset.dirty`)), a2);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value&&rt.sent.some(x=>x.msg.event==='res'&&x.msg.payload.codes.length===1)`);
+ok('...the seeded code reservation is announced too (res, same moment as the code appears)', await ev(`rt.sent.filter(x=>x.msg.event==='res').pop().msg.payload.codes.length===1`));
+ok('...and my presence says "đang thêm" for the online block of the others (cxDoing)', await ev(`(()=>{collab.peers.set('self',{email:'me@x.vn',tab:'lsx',loai:'GCN',adds:{}});collab.acts.set('self|lsx',{peer:'self',email:'me@x.vn',tab:'lsx',n:1,ts:collab.now()});const t=cxDoing('self');collab.peers.delete('self');collab.acts.delete('self|lsx');return t==='đang thêm 1 dòng'})()`));
+await ev(`document.querySelector('#panel-lsx tr.addrow [data-row=cancel]').click()`); await idle();
+a2 = await acts2();
+ok('cancelling the untouched row: "act" n 0 is sent at once', a2.at(-1).n === 0 && a2.at(-1).tab === 'lsx', a2);
+// a second row added: n follows
+await ev(`rt.sent.length=0;document.querySelector('#panel-lsx [data-act=add]').click()`); await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+await ev(`document.querySelector('#panel-lsx [data-act=add]').click()`);
+ok('a second row: n 2', (await acts2()).at(-1).n === 2, await acts2());
+// untouched rows expire after IDLE_MS; a key press outside the add rows does not keep them alive
+await ev(`rt.sent.length=0;collab.now=()=>__real()+300000;document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'a',bubbles:true}))`);
+await ev(`collab.now=()=>__real()+600500;collab.sweep()`);
+ok('open 10 minutes, only touched outside the rows: the activity ends (n 0 sent), the rows stay for me', (await acts2()).at(-1)?.n === 0 && (await ev(`document.querySelectorAll('#panel-lsx tr.addrow').length`)) === 2, await acts2());
+await ev(`rt.sent.length=0;document.querySelector('#panel-lsx tr.addrow [name=ten_ct]').dispatchEvent(new Event('focusin',{bubbles:true}));document.querySelector('#panel-lsx tr.addrow [name=ten_ct]').click()`);
+ok('touching a row again announces it again (n 2)', (await acts2()).at(-1)?.n === 2, await acts2());
+await ev(`collab.now=__real;document.querySelectorAll('#panel-lsx tr.addrow').forEach(dropRow);collabTouch()`);
+
+// the receiving side: an "act" from another client is drawn on the right tab and sổ only
+await ev(`rt.peers({p1:${JSON.stringify(peer({ email: 'bình@x.vn' }))},p3:${JSON.stringify(peer({ email: 'dung@x.vn', loai: 'XCT' }))}})`);
+await ev(`rt.bcast('act',{id:'p1',email:'bình@x.vn',tab:'lsx',n:1,left:600});rt.bcast('act',{id:'p3',email:'dung@x.vn',tab:'lsx',n:1,left:600})`);
+ok('another client with 1 untouched row: the tinted activity row "đang nhập 1 dòng" at the top of Lệnh SX, same sổ only', await ev(`(r=>r.length===1&&r[0].textContent.startsWith('bình đang nhập 1 dòng')&&r[0].style.getPropertyValue('--cx')!==''&&document.querySelectorAll('#panel-bg tr.cx-act').length===0)([...document.querySelectorAll('#panel-lsx tr.cx-act')])`));
+ok('...and the sidebar block reads "đang thêm 1 dòng" for that person', await ev(`[...document.querySelectorAll('#cx-online .cx-ol-what')].some(e=>e.textContent==='đang thêm 1 dòng')`));
+await ev(`rt.bcast('act',{id:'p1',email:'bình@x.vn',tab:'lsx',n:0,left:0});rt.peers({})`);
 
 // ----- automatic Mã STT: two clients never get the same code -----
 await ev(`showTab('lsx');window.__h0=window.handle;window.handle=q=>q.t==='lenh_sx'&&q.ops.some(o=>o[0]==='filter')?{data:[{ma_stt:'T1523'}],error:null}:__h0(q);rt.peers({pB:${JSON.stringify(peer({ email: 'zed@x.vn' }))},pA:${JSON.stringify(peer({ email: 'aaa@x.vn' }))}})`);
@@ -306,7 +394,7 @@ await ev(`state.lists.lsx.nextNum=null;addRow('lsx');(i=>{i.value='T1524';i.disp
 await sleep(100);
 ok('a hand-typed T1524 is never renumbered, even against an earlier holder', JSON.stringify(await code()) === '["T1524"]');
 ok('...it shows "đang trùng với dòng đang nhập của aaa" in its row', await ev(`document.querySelector('#panel-lsx tr.addrow .cx-clash').textContent`) === 'đang trùng với dòng đang nhập của aaa');
-ok('...a typed code is not announced as a reservation (no typed text on the wire)', !(await resMsgs()).some(m => m.codes.includes('T1524')) && !(await ev(`JSON.stringify(rt.sent)`)).includes('T1524'));
+ok('...a typed code is not announced as a reservation (the text goes only in the cells message)', !(await resMsgs()).some(m => m.codes.includes('T1524')) && !(await ev(`JSON.stringify(rt.sent.filter(x=>x.msg.event!=='cells'))`)).includes('T1524'));
 await ev(`rt.bcast('res',{id:'pA',email:'aaa@x.vn',loai:'GCN',codes:[]})`);
 ok('...the warning goes when the other holder lets go', await ev(`!document.querySelector('#panel-lsx .cx-clash')`));
 await ev(`rt.bcast('res',{id:'pA',email:'aaa@x.vn',loai:'GCN',codes:['T1524']})`);
@@ -398,6 +486,66 @@ ok('backoff grows and is capped: delay(0) < delay(3) <= 60000', await ev(`collab
 await ev(`rt.up();collab.base=2000`);
 await ev(`document.querySelector('#panel-lsx [data-act=edit]').click()`);
 ok('the app works while realtime is down: Sửa opens, list loads', await ev(`document.getElementById('dlg').open`) && (await ev(`state.lists.lsx.rows.length`)) === 3);
+await ev(`document.getElementById('dlg').close()`);
+
+// ----- root is invisible to everybody else -----
+// Root never tracks presence and sends its locks / codes with an empty e-mail under its throw-away session id. A receiver therefore sees a
+// holder that is in nobody's presence list and has no name: it protects the data ("đang được người khác giữ") but is never listed or counted.
+const NEUTRAL = await ev(`CX_ANON`);
+const anonBadge = () => ev(`(b=>b&&b.textContent)(document.querySelector('#panel-lsx tr[data-id="12"] .cx-badge'))`);
+await ev(`rt.peers({});document.getElementById('cx-live').textContent='';rt.bcast('lock',{id:'hid1',email:'',tab:'lsx',rid:12,on:true,left:300})`);
+ok('a hidden holder: the row is held, it says "đang được người khác giữ" (also the button title), no name', JSON.stringify(await btns(12)) === '[true,true]' && (await anonBadge()) === 'đang được người khác giữ'
+  && (await ev(`document.querySelector('#panel-lsx tr[data-id="12"] button').title`)) === 'Đang được người khác giữ', await anonBadge());
+ok('...in the neutral colour (not one made from its id)', (await ev(`document.querySelector('#panel-lsx tr[data-id="12"]').style.getPropertyValue('--cx')`)) === NEUTRAL && /^#|^hsl|^rgb/.test(NEUTRAL));
+ok('...not announced to screen readers, no avatar, no sidebar block', (await ev(`document.getElementById('cx-live').textContent`)) === '' && (await ev(`document.querySelectorAll('#cx-strip .cx-av').length`)) === 1 && await ev(`document.getElementById('cx-online').hidden`));
+await ev(`rt.peers({p1:${JSON.stringify(peer({ email: 'binh@x.vn' }))}})`);
+ok('...a presence change does not drop it (its holder is in nobody\'s presence); "Đang trực tuyến (2)" counts only people who can be seen', JSON.stringify(await btns(12)) === '[true,true]' && (await ev(`document.querySelector('#cx-online .cx-ol-t').textContent`)) === 'Đang trực tuyến (2)' && (await ev(`document.querySelectorAll('#cx-strip .cx-av').length`)) === 2);
+ok('...its "đang giữ" row names nobody and is not announced', (await ev(`[...document.querySelectorAll('#panel-lsx tr.cx-act')].map(r=>r.textContent.replace(/ · còn.*/,''))`)).join() === 'người khác đang giữ dòng 2' && !(await ev(`document.getElementById('cx-live').textContent`)).includes('người khác')); // (it says "binh vừa vào" for the visible peer)
+await ev(`rt.bcast('lock',{id:'hid1',tab:'lsx',rid:12,on:false});rt.peers({})`);
+ok('...released by its holder: free again', JSON.stringify(await btns(12)) === '[false,false]');
+await ev(`rt.bcast('plock',{id:'hid1',email:'',pxk:'PXK-1',on:true,left:300});rt.bcast('res',{id:'hid1',email:'',loai:'GCN',codes:['T7777']});rt.peers({p9:${JSON.stringify(peer({ email: 'chi@x.vn' }))}})`);
+ok('a hidden phiếu hold and code reservation still protect the data and survive a presence change, still without a name', await ev(`(()=>{const r=collabBlocked('xk',{id:11,so_pxk:'PXK-1'});return r&&document.getElementById('toast').textContent.includes('Phiếu PXK-1 đang được người khác giữ')&&collabHolder('PXK-1')==='người khác'&&collabReserved('GCN').has('T7777')})()`));
+await ev(`rt.bcast('plock',{id:'hid1',pxk:'PXK-1',on:false});rt.bcast('res',{id:'hid1',email:'',loai:'GCN',codes:[]});rt.peers({})`);
+ok('...and they go when released', await ev(`collab.plocks.size===0&&!collabReserved('GCN').has('T7777')`));
+
+// the root client itself. First the role is not known yet: nothing at all may leave (it could be root).
+await ev(`runHooks('logout');window.role='root';cfg.gate=q=>q.t==='rpc:vai_tro_cua_toi'?new Promise(r=>{window.relRole=r}):undefined;rt.sent.length=0;rt.tracked.length=0;runHooks('login',{user:{id:'r',email:'root@x.vn'}})`);
+await ev(`rt.up();showTab('lsx');addRow('lsx')`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+await ev(`(i=>{i.value='ROOT-SECRET';i.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('#panel-lsx tr.addrow [name=ma_stt]'))`);
+await sleep(300);
+ok('role not known yet: nothing is tracked or sent (no presence, no lock, no code, no cells)', (await ev(`rt.sent.length+rt.tracked.length`)) === 0, await ev(`JSON.stringify(rt.sent)`));
+await ev(`relRole();cfg.gate=null`); await idle(); await sleep(150);
+ok('role known (root): collab knows it, the screen still shows root its own e-mail', (await ev(`state.role`)) === 'root' && (await ev(`collab.email`)) === 'root@x.vn'
+  && (await strip()).length === 1 && (await strip())[0].startsWith('R|root@x.vn (bạn)|'));
+ok('root never tracks presence', (await ev(`rt.tracked.length`)) === 0);
+await md(13, 2); await waitFor(`!collab.selT`);
+await ev(`${row(11)}.querySelector('[data-act=edit]').click()`); await sleep(120);
+await ev(`document.getElementById('dlg').close()`); await sleep(60);
+await ev(`showTab('xk')`); await waitFor(`document.querySelector('#panel-xk tr[data-id="12"]')`); await idle();
+await ev(`document.querySelector('#panel-xk tr[data-id="12"] [data-act=edit]').click()`); await sleep(150);
+const rootWire = await ev(`JSON.stringify([rt.tracked,rt.sent])`);
+ok('root sends nothing that names it: its e-mail, "root" or a role are in no track and no broadcast', !/root/i.test(rootWire) && !rootWire.includes('"role"') && rootWire.length > 200, rootWire.slice(0, 300));
+ok('...no focus, afocus, cells or act is sent (so no outline, name flag, ghost row or "đang nhập" row for the others; its typed text stays here)', await ev(`!rt.sent.some(x=>['focus','afocus','cells','act'].includes(x.msg.event))`));
+ok('...its Sửa lock, phiếu hold and automatic code still go out, each with an empty e-mail', await ev(`['lock','plock','res'].every(e=>rt.sent.some(x=>x.msg.event===e&&x.msg.payload.email===''&&x.msg.payload.id===collab.id))`), await ev(`JSON.stringify(rt.sent.map(x=>x.msg.event))`));
+ok('cxOut: root\'s lock keeps everything but the e-mail, root\'s focus / afocus / cells / act are dropped', await ev(`(()=>{const p={id:'i',email:'root@x.vn',tab:'lsx',rid:1,on:true};const o=cxOut('lock',p);return JSON.stringify(o)===JSON.stringify({...p,email:''})&&p.email==='root@x.vn'&&['focus','afocus','cells','act'].every(e=>cxOut(e,{id:'i',email:'root@x.vn'})===null)})()`));
+ok('cxOut: a payload that would still carry the e-mail anywhere is dropped, not sent', await ev(`cxOut('lock',{id:'i',email:'',tab:'lsx',rid:'root@x.vn'})===null`));
+// root sees everyone, as before
+await ev(`showTab('lsx');rt.peers({p1:${JSON.stringify(peer({ email: 'binh@x.vn' }))},p2:${JSON.stringify(peer({ email: 'chi@x.vn' }))}});rt.bcast('focus',{id:'p1',tab:'lsx',loai:'GCN',rid:12,c:3,rid2:12,c2:3});rt.bcast('lock',{id:'p2',email:'chi@x.vn',tab:'lsx',rid:13,on:true,left:300})`);
+ok('root sees the others by name: avatars, "Đang trực tuyến (3)", the outline flag, the holder of a row', (await strip()).length === 3 && (await ev(`document.querySelector('#cx-online .cx-ol-t').textContent`)) === 'Đang trực tuyến (3)'
+  && (await ev(`[...document.querySelectorAll('#cx-online .cx-ol-name')].map(e=>e.textContent).join()`)) === 'binh,chi' && (await ev(`document.querySelector('#panel-lsx .cx-flag').textContent`)) === 'binh'
+  && (await ev(`document.querySelector('#panel-lsx tr[data-id="13"] .cx-badge').textContent`)) === 'đang được chi giữ');
+await ev(`rt.peers({})`);
+// logging out lets go of what root holds, still without its name (the dialog of the phiếu is open)
+await ev(`rt.sent.length=0;runHooks('logout')`);
+const offWire = await ev(`JSON.stringify(rt.sent)`);
+ok('root logs out: its Sửa / phiếu holds and codes are released for the others, again with no e-mail', !/root/i.test(offWire) && await ev(`rt.sent.some(x=>x.msg.event==='plock'&&x.msg.payload.on===false&&x.msg.payload.email==='')&&rt.sent.some(x=>x.msg.event==='lock'&&x.msg.payload.on===false&&x.msg.payload.email==='')`), offWire);
+// a plain admin again: unchanged behaviour, its name goes out
+await ev(`document.querySelectorAll('tr.addrow').forEach(dropRow);window.role='admin';rt.sent.length=0;rt.tracked.length=0;runHooks('login',me)`);
+await idle(); await ev(`rt.up()`); await sleep(100);
+ok('a non-root account is tracked and announces itself with its own e-mail, as before', JSON.stringify((await lastTrack()).email) === '"an@x.vn"' && (await ev(`cxOut('cells',{id:'i',email:'an@x.vn'}).email`)) === 'an@x.vn');
+await ev(`showTab('lsx');rt.sent.length=0;document.querySelector('#panel-lsx tr[data-id="11"] [data-act=edit]').click()`); await sleep(100);
+ok('...and so do its locks', await ev(`rt.sent.some(x=>x.msg.event==='lock'&&x.msg.payload.email==='an@x.vn')`));
 await ev(`document.getElementById('dlg').close()`);
 
 // ----- logout, no realtime at all -----

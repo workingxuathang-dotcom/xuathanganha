@@ -78,11 +78,13 @@ await ev(`cfg.stale=false;document.getElementById('dlg').close()`);
 // ===== 2. version check on Xóa =====
 await ev(`toast('');window.lastAlert=null`);
 await ev(`delRow('lsx',state.lists.lsx.rows[0])`); await idle();
+await ev(`document.querySelector('#dlg form').requestSubmit()`); await idle(); // the Xóa dialog is a dialog now, not a confirm
 let dw = await ev(`writes.at(-1)`);
 ok('Xóa: delete .eq id .eq version .select id', dw.op === 'delete' && JSON.stringify(dw.ops.filter(o => o[0] === 'eq')) === '[["eq","id",100],["eq","version",3]]' && dw.ops.some(o => o[0] === 'select'), dw);
 ok('Xóa done: toast "Đã xóa dòng T0040."', (await toastText()) === 'Đã xóa dòng T0040.', await toastText());
 await ev(`toast('');cfg.stale=true`); r0 = await ranges();
 await ev(`delRow('lsx',state.lists.lsx.rows[1])`); await idle();
+await ev(`document.querySelector('#dlg form').requestSubmit()`); await idle(); // the Xóa dialog is a dialog now, not a confirm
 ok('Xóa when the row changed meanwhile: alert says "không còn, vừa bị sửa hoặc không có quyền", no "Đã xóa", list reloaded',
   (await ev(`lastAlert`)) === 'Không xóa được dòng T0039: dòng không còn, vừa bị sửa hoặc không có quyền xóa. Danh sách sẽ được tải lại.' && (await toastText()) === '' && (await ranges()) > r0, [await ev(`lastAlert`), await toastText()]);
 await ev(`cfg.stale=false`);

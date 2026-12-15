@@ -8,11 +8,11 @@ const VIEWS = {
     cols: [
       c('so_lenh_sx', 'Số Lệnh SX', '', 1), c('ngay_ban_hanh', 'Ngày ban hành lệnh', 'date', 1),
       c('so_lan_ban_hanh', 'Số lần ban hành', '', 1), c('ma_ct', 'Mã CT', '', 1), c('ten_ct', 'Tên CT', '', 1),
-      c('hang_muc', 'Hạng Mục', '', 1), c('don_vi_gia_cong', 'Đơn vị gia công', '', 1),
+      c('hang_muc', 'Hạng mục', '', 1), c('don_vi_gia_cong', 'Đơn vị gia công', '', 1),
       c('loai_hinh_sx', 'Loại hình sản xuất', '', 1), c('ma_stt', 'Mã STT', '', 1), c('chung_loai', 'Chủng loại', '', 1),
       c('ten_mat_hang', 'Tên mặt hàng', '', 1), c('quy_cach', 'Quy cách', '', 1), c('chieu_dai', 'Chiều dài', '', 1),
-      c('dvt', 'ĐVT', '', 1), c('so_luong', 'Số lượng', 'num', 1), c('trong_luong_rieng', 'Trọng lượng riêng', 'num', 1), // linked to Tổng KL, see syncWeight
-      c('tong_khoi_luong', 'Tổng khối lượng', 'num', 1), c('ghi_chu', 'Ghi chú', '', 1)
+      c('dvt', 'ĐVT', '', 1), c('so_luong', 'Số lượng', 'num', 1), c('trong_luong_rieng', 'Trọng lượng riêng (kg/ĐVT)', 'num', 1), // linked to Tổng KL, see syncWeight
+      c('tong_khoi_luong', 'Tổng KL (kg)', 'num', 1), c('ghi_chu', 'Ghi chú', '', 1)
     ],
     // Sheet column order (C..T) for pasting from Excel; null = a sheet column the app does not store.
     excel: ['so_lenh_sx', 'ngay_ban_hanh', 'so_lan_ban_hanh', 'ma_ct', 'ten_ct', 'hang_muc', 'don_vi_gia_cong', 'loai_hinh_sx',
@@ -23,10 +23,10 @@ const VIEWS = {
     search: ['ma_stt', 'so_phieu_bg', 'ma_ct', 'ten_mat_hang'],
     cols: [
       c('so_phieu_bg', 'Số phiếu bàn giao', '', 1), c('ma_stt', 'Mã STT', '', 1), c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'),
-      c('hang_muc', 'Hạng Mục'), c('don_vi_gia_cong', 'Đơn vị gia công'), c('muc_dich_bg', 'Mục đích bàn giao', '', 1),
+      c('hang_muc', 'Hạng mục'), c('don_vi_gia_cong', 'Đơn vị gia công'), c('muc_dich_bg', 'Mục đích bàn giao', '', 1),
       c('ngay_bg', 'Ngày BG', 'date', 1), c('ten_mat_hang', 'Tên mặt hàng'), c('quy_cach', 'Quy cách'),
       c('chieu_dai', 'Chiều dài'), c('dvt', 'ĐVT'), c('so_luong', 'Số lượng', 'num'),
-      c('trong_luong_rieng', 'Trọng lượng riêng', 'num'), c('tong_khoi_luong', 'Tổng khối lượng', 'num'),
+      c('trong_luong_rieng', 'Trọng lượng riêng (kg/ĐVT)', 'num'), c('tong_khoi_luong', 'Tổng KL (kg)', 'num'),
       c('nguoi_giao', 'Người giao hàng', '', 1), c('nguoi_nhan', 'Người nhận hàng', '', 1),
       c('muc_dich', 'Mục đích (cột U)', '', 1)
     ],
@@ -41,10 +41,10 @@ const VIEWS = {
     cols: [
       c('tham_chieu', 'Tham chiếu', '', 1), c('ngay_xk', 'Ngày XK', 'date', 1), c('so_pxk', 'Số PXK', '', 1),
       c('loai_hinh_xuat', 'Loại hình xuất', '', 1), c('hinh_thuc_xuat', 'Hình thức xuất', '', 1),
-      c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'), c('hang_muc', 'Hạng Mục'), c('ma_stt', 'Mã STT', '', 1),
+      c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'), c('hang_muc', 'Hạng mục'), c('ma_stt', 'Mã STT', '', 1),
       c('ten_mat_hang', 'Tên mặt hàng'), c('chieu_dai', 'Chiều dài'), c('quy_cach', 'Quy cách'), c('dvt', 'ĐVT'),
-      c('so_luong', 'Số lượng', 'num'), c('trong_luong_rieng', 'Trọng lượng riêng', 'num'),
-      c('tong_khoi_luong', 'Tổng khối lượng', 'num'), c('ghi_chu', 'Ghi chú', '', 1), c('so_lenh_xuat', 'Số lệnh xuất', '', 1),
+      c('so_luong', 'Số lượng', 'num'), c('trong_luong_rieng', 'Trọng lượng riêng (kg/ĐVT)', 'num'),
+      c('tong_khoi_luong', 'Tổng KL (kg)', 'num'), c('ghi_chu', 'Ghi chú', '', 1), c('so_lenh_xuat', 'Số lệnh xuất', '', 1),
       c('so_lenh_van_chuyen', 'Số lệnh vận chuyển', '', 1), c('bo_phan_nhan', 'Bộ phận/Đơn vị nhận', '', 1),
       c('so_xe', 'Số xe', '', 1), c('nguoi_lap_phieu', 'Người lập phiếu', '', 1), c('nguoi_van_chuyen', 'Người vận chuyển', '', 1),
       c('bao_ve', 'Bảo vệ', '', 1), c('thu_kho', 'Thủ kho', '', 1), c('ghi_chu_2', 'Ghi chú 2', '', 1)
@@ -58,6 +58,13 @@ const VIEWS = {
 };
 const XK_HEAD = ['tham_chieu', 'ngay_xk', 'so_pxk', 'loai_hinh_xuat', 'hinh_thuc_xuat', 'so_lenh_xuat', 'so_lenh_van_chuyen',
   'bo_phan_nhan', 'so_xe', 'nguoi_lap_phieu', 'nguoi_van_chuyen', 'bao_ve', 'thu_kho', 'ghi_chu'];
+
+// Xuất kho: a print icon after the Tham chiếu (In bảng kê) and Số PXK (In phiếu xuất) text; none when the cell is empty. The text stays a plain text node.
+const PRINT_BTN = { tham_chieu: ['pbk', 'bangke', 'In bảng kê tham chiếu '], so_pxk: ['ppx', 'phieu', 'In phiếu xuất '] };
+function printBtn(k, t, i) {
+  const p = PRINT_BTN[k];
+  return p && t ? '<button class="pbtn" type="button" data-act="' + p[0] + '" data-i="' + i + '" aria-label="' + esc(p[2] + t) + '" title="' + esc(p[2] + t) + '">' + svg(p[1]) + '</button>' : '';
+}
 
 // ---------- generic list ----------
 function buildList(key) {
@@ -98,6 +105,8 @@ function buildList(key) {
     else if (act === 'next') { s.page++; loadList(key); }
     else if (act === 'edit') openForm(key, row);
     else if (act === 'del') delRow(key, row);
+    else if (act === 'pbk') openBangKe(row.tham_chieu, row.loai || state.loai, b);
+    else if (act === 'ppx') openPhieu(row.so_pxk, row.loai || state.loai, b);
   });
   wireAddRows(key);
 }
@@ -134,7 +143,7 @@ async function loadList(key) {
     '<button class="btn sm danger" type="button" data-act="del" data-i="' + i + '" aria-label="Xóa ' + esc(r.ma_stt) + '">Xóa</button></td>' +
     cols.map(x => {
       const t = fmt(r[x.k], x.t);
-      return x.t === 'num' ? '<td class="n">' + esc(t) + '</td>' : '<td title="' + esc(t) + '">' + esc(t) + '</td>';
+      return x.t === 'num' ? '<td class="n">' + esc(t) + '</td>' : '<td title="' + esc(t) + '">' + esc(t) + (key === 'xk' ? printBtn(x.k, t, i) : '') + '</td>';
     }).join('') + '</tr>').join('')
     : '<tr><td class="empty" colspan="' + (cols.length + 1) + '">' +
       (s.q ? 'Không có dòng nào khớp "' + esc(s.q) + '".' : 'Sổ ' + esc(SO[state.loai]) + ' chưa có dòng nào. Bấm Thêm để nhập.') + '</td></tr>';
@@ -183,13 +192,39 @@ function afterWrite(key) {
   return loadList(key);
 }
 
+// Xóa: a dialog that says exactly what goes (sổ, screen, Mã STT, Số PXK and how many lines the phiếu has). Focus starts on Hủy; Esc cancels.
+// Only root / admin (the database says the same: policy "kho delete"; the button is also hidden for a user).
 async function delRow(key, row) {
-  if (!row || collabBlocked(key, row) || !confirm('Xóa dòng Mã STT ' + row.ma_stt + ' khỏi ' + VIEWS[key].label + ' (sổ ' + SO[state.loai] + ')?\nKhông thể hoàn tác.')) return;
-  const { data, error } = await db.from(VIEWS[key].table).delete().eq('id', row.id).eq('version', row.version).select('id');
-  if (error) return alert(viErr(error));
-  if (!data.length) alert('Không xóa được dòng ' + row.ma_stt + ': dòng không còn, vừa bị sửa hoặc không có quyền xóa. Danh sách sẽ được tải lại.');
-  else toast('Đã xóa dòng ' + row.ma_stt + '.');
-  afterWrite(key);
+  if (!row || collabBlocked(key, row)) return;
+  if (state.role && state.role !== 'root' && state.role !== 'admin') return toast('Chỉ quản trị viên được xóa dòng.');
+  let n = null; // lines of the phiếu, all sổ (one Số PXK series); only information, so a failure just leaves it out
+  if (key === 'xk' && row.so_pxk) try { const r = await db.from('xuat_kho').select('id', { count: 'exact', head: true }).eq('so_pxk', row.so_pxk); if (!r.error && r.count != null) n = r.count; } catch (e) { /* ignore */ }
+  if (collabBlocked(key, row)) return; // locked while the count was read
+  const item = (t, v) => '<div><dt>' + t + '</dt><dd>' + esc(v) + '</dd></div>';
+  const form = openDialog('<form class="dlg"><h2 id="dlg-title">Xóa dòng ' + esc(VIEWS[key].label) + '?</h2><div class="lookup"><dl>' +
+    item('Sổ', SO[state.loai]) + item('Mã STT', row.ma_stt) + (key === 'xk' ? item('Số PXK', row.so_pxk || '(trống)') : '') +
+    (n != null ? item('Số dòng của phiếu', n) : '') + '</dl></div>' +
+    '<p>Chỉ xóa đúng dòng này' + (n > 1 ? '; ' + (n - 1) + ' dòng còn lại của phiếu ' + esc(row.so_pxk) + ' được giữ' : '') + '. Không thể hoàn tác.</p>' +
+    '<p class="error" role="alert"></p><div class="actions"><button class="btn" type="button" data-close autofocus>Hủy</button>' +
+    '<button class="btn danger" type="submit">Xóa dòng</button></div></form>');
+  $('[data-close]', form).focus();
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (collabBlocked(key, row)) return $('#dlg').close();
+    const btn = $('[type=submit]', form);
+    btn.disabled = true;
+    try {
+      const { data, error } = await db.from(VIEWS[key].table).delete().eq('id', row.id).eq('version', row.version).select('id');
+      $('#dlg').close();
+      if (error) return alert(viErr(error));
+      if (!data.length) alert('Không xóa được dòng ' + row.ma_stt + ': dòng không còn, vừa bị sửa hoặc không có quyền xóa. Danh sách sẽ được tải lại.');
+      else toast('Đã xóa dòng ' + row.ma_stt + '.');
+      afterWrite(key);
+    } catch (ex) {
+      $('.error', form).textContent = viErr(ex);
+      btn.disabled = false;
+    }
+  });
 }
 
 // ---------- forms ----------
@@ -243,8 +278,14 @@ async function findStt(ma, loai = state.loai) {
   return (await lookupMany([ma], loai))[ma] || null;
 }
 
-// Values of `field` ("ma_stt", "so_pxk") in sổ-tab `key` that other users are typing right now. Stub: the live-presence feature replaces it.
-function heldElsewhere(key, field) { return new Set(); }
+// Values of `field` ("ma_stt", "so_pxk") in sổ-tab `key` that other users are typing right now. Only Xuất kho Số PXK is known
+// (collab.js: a phiếu another user types into or has open in Sửa); anything else is an empty Set.
+function heldElsewhere(key, field) { return key === 'xk' && field === 'so_pxk' ? collabHeldPxk() : new Set(); }
+// Why a typed Số PXK is refused: who holds it when collab.js knows.
+function pxkHeldMsg(so) {
+  const who = collabHolder(so);
+  return who ? 'Phiếu ' + so + ' đang được ' + cxName(who) + ' nhập, chưa thể thêm dòng vào phiếu này' : 'Số PXK ' + so + ' đang được người khác nhập';
+}
 
 // Next Mã STT = T + max number + 1 (checks 4-6 digit codes; text order alone would put T9999 after T10000).
 async function nextStt() {

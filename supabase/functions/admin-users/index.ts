@@ -13,6 +13,10 @@
 //   dat_lai_mat_khau  set a new password
 //   xoa               soft: active = false in app_users + Auth ban of 100 years. Never a hard delete.
 // Answers { ok: true } or { error: '<Vietnamese message>' } with 400 / 401 / 403 / 404 / 409 / 502 / 500.
+// Root is invisible to an admin (013_root_an.sql): for an admin caller a root e-mail answers like an unknown one
+// ('dat_lai_mat_khau' / 'xoa': 404 "Không tìm thấy người dùng", the SQL says so before any Auth call) or like an unlisted Auth
+// account ('tao': 409). This function returns no list and no log, so nothing else can name root. The service-role helper
+// nguoi_dung_auth_id never reaches the caller: its answer only decides between those same responses.
 import { createClient } from 'npm:@supabase/supabase-js@2.45'; // minor version pinned: upgrade on purpose
 
 const ROLES = ['root', 'admin', 'user'];
@@ -114,6 +118,8 @@ async function run(req: Request): Promise<Record<string, unknown>> {
       const ten = typeof body.ten === 'string' ? body.ten.trim().slice(0, 100) : null;
       // An Auth account that exists but is not in app_users (even as a locked row) is not ours to take over:
       // in a shared Supabase project it may belong to another app. Only a known member row may be re-activated.
+      // `known` is read with the CALLER's JWT, so RLS (013_root_an.sql) hides root rows from an admin: a root e-mail
+      // gets exactly this 409, the same answer as any unlisted Auth account (root must stay invisible to admins).
       const id = await authId();
       if (id) {
         const known = await caller.from('app_users').select('email').eq('email', email).maybeSingle();

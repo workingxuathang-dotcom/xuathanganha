@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="dash.css">
 <link rel="stylesheet" href="admin.css">
 <link rel="stylesheet" href="collab.css">
+<link rel="stylesheet" href="login.css">
 <style id="page-style"></style>
 </head>
 <body>
@@ -21,9 +22,11 @@
   </div>
 </main>
 
-<main id="login" class="center" hidden>
-  <form id="login-form" class="card">
-    <h1>Kho TP-BTP</h1>
+<div class="lv-stage" id="lv-stage" aria-hidden="true"></div>
+<main id="login" class="center lv" hidden>
+  <form id="login-form" class="card lv-card">
+    <p class="lv-brand"><span class="lv-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20c0-6 2-11 4-15M10 20c0-5 2-9 4-13M15 20c0-4 1.5-7 4-10"/></svg></span><span>Kho TP-BTP</span></p>
+    <h1>Chào mừng trở lại</h1>
     <p class="muted">Đăng nhập bằng tài khoản được cấp.</p>
     <label class="f"><span>Email</span><input type="email" name="email" autocomplete="username" required></label>
     <label class="f"><span>Mật khẩu</span><input type="password" name="password" autocomplete="current-password" required></label>
@@ -39,6 +42,7 @@
       <span class="brand">Kho TP-BTP</span>
       <button class="side-btn" id="side-mini" type="button" aria-controls="side"></button>
     </div>
+    <div class="linesw" id="linesw" role="radiogroup" aria-label="Dòng sản phẩm"></div>
     <nav class="side-nav" aria-label="Chức năng"></nav>
   </aside>
   <div class="side-backdrop" hidden></div>
@@ -81,12 +85,28 @@
   </section>
 
   <section class="panel" id="panel-baocao" aria-labelledby="tab-baocao" hidden></section>
-  <section class="panel" id="panel-nguoidung" aria-labelledby="tab-nguoidung" hidden></section>
+  <!-- One shared placeholder for every screen of a product line that has no data yet (see LINES in app.js) -->
+  <section class="panel" id="panel-tc" aria-labelledby="tc-title" hidden>
+    <div class="ph-box">
+      <h2 id="tc-title">Thép cắt: chưa có dữ liệu</h2>
+      <p id="tc-note"></p>
+      <button class="btn" id="tc-back" type="button">Về Cấu kiện</button>
+    </div>
+  </section>
+  <section class="panel" id="panel-nguoidung"aria-labelledby="tab-nguoidung" hidden></section>
   <section class="panel" id="panel-nhatky" aria-labelledby="tab-nhatky" hidden></section>
   </main>
 </div>
 
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<!-- Asked before leaving a product line with unsaved work (requestLine in app.js); "Ở lại" has the focus, Esc stays -->
+<dialog id="line-dlg" aria-labelledby="line-dlg-t" aria-describedby="line-dlg-m">
+  <form class="dlg" method="dialog">
+    <h2 id="line-dlg-t">Chuyển dòng sản phẩm?</h2>
+    <p id="line-dlg-m"></p>
+    <div class="actions"><button class="btn primary" value="stay" autofocus>Ở lại</button><button class="btn" value="go">Vẫn chuyển</button></div>
+  </form>
+</dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
@@ -99,6 +119,7 @@
 <script src="dash.js"></script>
 <script src="admin.js"></script>
 <script src="collab.js"></script>
+<script src="login.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

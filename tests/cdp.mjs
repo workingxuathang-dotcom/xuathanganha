@@ -94,7 +94,7 @@ window.rowVals=(p,names)=>[...document.querySelectorAll(p+' tr.addrow')].map(tr=
 const FAKE_BOOT = `db=window.db;document.getElementById('login').hidden=true;document.getElementById('app').hidden=false;state.user='u';setLoai('GCN');showTab('lsx');0`;
 
 const KEYS = { Enter: [13, 'Enter'], Tab: [9, 'Tab'], Escape: [27, 'Escape'], ArrowDown: [40, 'ArrowDown'], ArrowUp: [38, 'ArrowUp'],
-  ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'], End: [35, 'End'], Home: [36, 'Home'], ' ': [32, 'Space'] };
+  ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'], End: [35, 'End'], Home: [36, 'Home'], PageUp: [33, 'PageUp'], PageDown: [34, 'PageDown'], ' ': [32, 'Space'] };
 
 // ---------- Chrome ----------
 async function waitPort(prof, chrome) {
@@ -244,6 +244,7 @@ export async function openApp({ now = NOW, width = 1366, height = 768, fake = ''
   });
   for (const d of ['Page', 'Runtime', 'Log', 'Network']) await send(d + '.enable');
   await send('Fetch.enable', { patterns: [{ urlPattern: 'https://cdn.jsdelivr.net/*', requestStage: 'Request' }] });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // focus events fire even when a second Chrome (two clients in one test) has the OS focus
   await send('Network.setCacheDisabled', { cacheDisabled: true }); // every load goes through serveCdn (tamper / block cases)
   await app.block();
   await send('Emulation.setLocaleOverride', { locale: 'en-US' });

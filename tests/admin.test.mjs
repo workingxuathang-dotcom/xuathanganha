@@ -109,8 +109,9 @@ for (const role of ['root', 'admin', 'user']) {
   await login(role, role + '@x.vn');
   const staff = role !== 'user';
   ok(`${role}: state.role and body[data-role] set`, (await ev(`state.role`)) === role && (await ev(`document.body.dataset.role`)) === role);
-  ok(`${role}: admin entries ${staff ? 'visible' : 'hidden'} (Quản trị, Người dùng, Nhật ký hoạt động)`,
-    (await ev(`[...document.querySelectorAll('[data-roles]')].every(e=>e.hidden===${!staff})`)) && (await visible('#tab-nguoidung')) === staff && (await visible('#tab-nhatky')) === staff);
+  // Changed on purpose: Nhật ký hoạt động is for root only (an admin sees Quản trị > Người dùng, not the log)
+  ok(`${role}: admin entries: Quản trị and Người dùng ${staff ? 'visible' : 'hidden'}, Nhật ký hoạt động ${role === 'root' ? 'visible' : 'hidden'}`,
+    (await ev(`[...document.querySelectorAll('[data-roles]')].every(e=>e.hidden===!e.dataset.roles.split(',').includes(${J(role)}))`)) && (await visible('#tab-nguoidung')) === staff && (await visible('#tab-nhatky')) === (role === 'root'));
   ok(`${role}: no blocking screen, app usable`, !(await gateShown()) && (await ev(`!document.getElementById('app').inert`)));
   const g = await ghi();
   ok(`${role}: dang_nhap reported once, all three arguments`, g.length === 1 && J(g[0]) === J({ p_hanh_dong: 'dang_nhap', p_doi_tuong: null, p_chi_tiet: null }), g);
@@ -364,12 +365,16 @@ ok('stale guard: a slow older answer does not overwrite the newer list', !(await
 await ev(`cfg.gate=null`);
 await logout();
 
-// admin sees only what the server lets him do
+// admin sees only what the server lets him do. The fake server here still answers with the root rows (as the server did before 013):
+// the screen must hide them anyway (second lock), so root is in no row, count, creator column or role choice.
 await ev(`reset()`); await login('admin', 'ad@x.vn');
 await tab('nguoidung');
-ok('matrix (admin): actions only on user rows; none on root / admin rows (with a visible reason)',
-  J(await rowAct('zed@x.vn')) === J(['edit', 'lock', 'pw']) && (await rowAct('bao@x.vn')).length === 0 && (await rowAct('ad@x.vn')).length === 0 && (await rowAct('root2@x.vn')).length === 0 &&
-  (await text(`${U} tr[data-email="bao@x.vn"] td.act`)).trim().length > 5 && (await text(`${U} tr[data-email="ad@x.vn"] td.act`)).trim().length > 5);
+ok('admin: no root row in the user list (the server\'s answer held 2 root rows), the rest as before', J(await emails()) === J(['ad@x.vn', 'amy@x.vn', 'ann@x.vn', 'zed@x.vn']), await emails());
+ok('admin: the total says 4 người dùng, root is not counted', (await text(`${U} .status`)) === '4 người dùng.', await text(`${U} .status`));
+ok('admin: a user whose creator is a root shows no creator (zed was made by bao, a root); another creator still shows', (await rowTxt('zed@x.vn'))[5] === '' && (await rowTxt('ad@x.vn'))[5] === 'seed 010', await rowTxt('zed@x.vn'));
+ok('admin: no trace of a root in the screen (e-mail, name "Root Hai", label "Root")', await ev(`(t=>!/bao@x\\.vn|root2@x\\.vn|Root Hai|Root/.test(t))(document.getElementById('panel-nguoidung').textContent)`));
+ok('matrix (admin): actions only on user rows; none on the admin row (with a visible reason)',
+  J(await rowAct('zed@x.vn')) === J(['edit', 'lock', 'pw']) && (await rowAct('ad@x.vn')).length === 0 && (await text(`${U} tr[data-email="ad@x.vn"] td.act`)).trim().length > 5);
 await click(`${U} tr[data-email="zed@x.vn"] [data-act=edit]`);
 ok('matrix (admin): Sửa a user can only keep the role "user" (select disabled)', (await ev(`document.querySelector('${D} [name=role]').disabled`)) && (await ev(`[...document.querySelectorAll('${D} [name=role] option')].map(o=>o.value).join()`)) === 'user');
 await click(`${D} [data-close]`); await idle();
@@ -505,9 +510,23 @@ await click(`${L} [data-act=prune]`); await click(`${D} [type=submit]`); await i
 ok('Dọn refused by the server: its message shown in the dialog', (await dlgOpen()) && (await text(`${D} .error`)) === 'Không đủ quyền');
 await click(`${D} [data-close]`); await idle(); await ev(`cfg.donErr=null`);
 await logout();
+// Changed on purpose (was: "admin: the log works but Dọn is not offered"): the log is for root only.
 await ev(`reset()`); await login('admin', 'ad@x.vn');
-await tab('nhatky');
-ok('admin: the log works but "Dọn nhật ký cũ…" is not offered', (await ev(`document.querySelectorAll('${L} tbody tr.adm-row').length`)) === 50 && !(await visible(`${L} [data-act=prune]`)));
+ok('admin: Nhật ký hoạt động is not in the menu (Người dùng is), and the roles live in one place: ADM_ROLES', !(await visible('#tab-nhatky')) && (await visible('#tab-nguoidung'))
+  && J(await ev(`ADM_ROLES`)) === J({ nguoidung: ['root', 'admin'], nhatky: ['root'] }));
+await ev(`logQ.length=0;rpcs.length=0`);
+await ev(`showTab('nhatky')`); await idle(); await sleep(60); await idle();
+ok('admin forces the screen open: "Không đủ quyền.", the same as a plain user gets; no log query, no user list call', (await text(L)) === 'Không đủ quyền.' && (await ev(`logQ.length`)) === 0 && (await nCalls('nguoi_dung_ds')) === 0 && (await nCalls('nhat_ky_don')) === 0, [await text(L), await ev(`logQ.length`)]);
+await logout();
+await ev(`reset();state.tab='nhatky'`); await login('admin', 'ad@x.vn');
+ok('admin whose last screen was Nhật ký is moved to Lệnh SX at login, nothing of the log was asked for', (await ev(`state.tab`)) === 'lsx' && (await visible('#panel-lsx')) && (await ev(`logQ.length`)) === 0);
+await logout();
+await ev(`reset();state.tab='lsx'`); await login('user', 'user@x.vn');
+await ev(`showTab('nhatky')`); await idle(); await sleep(60);
+ok('a plain user gets the same notice and no log query', (await text(L)) === 'Không đủ quyền.' && (await ev(`logQ.length`)) === 0);
+await logout();
+await ev(`reset()`); await login('root'); await tab('nhatky');
+ok('root: the log opens, "Dọn nhật ký cũ…" is offered, the menu has the entry', (await ev(`document.querySelectorAll('${L} tbody tr.adm-row').length`)) === 50 && (await visible(`${L} [data-act=prune]`)) && (await visible('#tab-nhatky')));
 await logout();
 // the screens are cleared on sign-out (the next person must not see them)
 ok('after sign-out the admin panels hold no data', (await ev(`document.getElementById('panel-nguoidung').textContent.trim()+document.getElementById('panel-nhatky').textContent.trim()`)) === '');

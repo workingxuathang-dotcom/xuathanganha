@@ -183,6 +183,46 @@ function dragStep() {
   if (h && (h.r !== cellSel.b.r || h.c !== cellSel.b.c)) { cellSel.b = h; paintSel(); }
   if (wrap.scrollLeft !== sx || wrap.scrollTop !== sy) cellSel.raf = requestAnimationFrame(dragStep); // keep going while the mouse rests at the edge
 }
+// Move the block with the keyboard, like Google Sheets: arrows, Tab / Shift+Tab, Enter / Shift+Enter, Home / End (+Ctrl: corners),
+// PageUp / PageDown; with Shift (not Tab / Enter) the block grows from the anchor. Works when no input or button has the focus.
+// Tab at the very first / last cell is left to the browser, so the keyboard can still leave the table.
+function selKey(e) {
+  const t = e.target, k = e.key;
+  if (e.defaultPrevented || e.altKey || e.metaKey || (e.ctrlKey && k !== 'Home' && k !== 'End')) return;
+  if (!t.closest || t.closest('input, textarea, select, button, a, dialog, [contenteditable]')) return;
+  const key = state.tab, grid = gridOf(key), nr = grid.rows.length, nc = grid.cols.length;
+  if (!$('#panel-' + key + ' tbody tr[data-r]') || !nr || !nc) return;
+  let started = false;
+  if (!cellSel.a || cellSel.key !== key) { // nothing selected yet: an arrow key on the focused table selects its first cell
+    started = true;
+    if (!(t.matches && t.matches('.table-wrap') && t.closest('#panel-' + key) && k.startsWith('Arrow'))) return;
+    cellSel.a = cellSel.b = { r: 0, c: 0 };
+    cellSel.key = key;
+  }
+  const at = e.shiftKey && k !== 'Tab' && k !== 'Enter' ? cellSel.b : cellSel.a; // the cell the move starts from
+  const wrap = $('#panel-' + key + ' .table-wrap'), row1 = $('#panel-' + key + ' tbody tr[data-r]');
+  const page = Math.max(1, Math.floor(wrap.clientHeight / (row1.offsetHeight || 30)) - 1);
+  const lim = (v, n) => Math.max(0, Math.min(n - 1, v));
+  let r = at.r, c = at.c;
+  if (started) r = c = 0;
+  else if (k === 'ArrowUp') r--; else if (k === 'ArrowDown') r++; else if (k === 'ArrowLeft') c--; else if (k === 'ArrowRight') c++;
+  else if (k === 'Enter') r += e.shiftKey ? -1 : 1;
+  else if (k === 'PageUp') r -= page; else if (k === 'PageDown') r += page;
+  else if (k === 'Home') { c = 0; if (e.ctrlKey) r = 0; } else if (k === 'End') { c = nc - 1; if (e.ctrlKey) r = nr - 1; }
+  else if (k === 'Tab') {
+    const i = (e.shiftKey ? -1 : 1) + r * nc + c;
+    if (i < 0 || i >= nr * nc) return; // past the first / last cell: let the browser move on
+    r = Math.floor(i / nc); c = i % nc;
+  } else return;
+  r = lim(r, nr); c = lim(c, nc);
+  cellSel.b = { r, c };
+  if (!(e.shiftKey && k !== 'Tab' && k !== 'Enter')) cellSel.a = cellSel.b;
+  e.preventDefault();
+  paintSel();
+  const tr = $('#panel-' + key + ' tbody tr[data-r="' + r + '"]');
+  if (tr) tr.cells[c + actOff(tr)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  cxSelSoon(); // tell the others (collab.js); the same message as a mouse selection
+}
 function setupCellSelect() {
   document.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
@@ -190,7 +230,7 @@ function setupCellSelect() {
     if (!h) { if (!e.target.matches('.table-wrap')) clearSel(); return; } // the wrap itself is only hit on its scrollbars: keep the block
     e.preventDefault(); // stop the browser's own selection, which runs across whole rows
     getSelection().removeAllRanges();
-    if (document.activeElement && document.activeElement.matches('input, textarea')) document.activeElement.blur(); // so Ctrl+C reaches us
+    if (document.activeElement && document.activeElement.matches('input, textarea, button, select, a')) document.activeElement.blur(); // so Ctrl+C and the arrow keys reach us (a focused button would also take Enter)
     const key = td.closest('[id^=panel-]').id.slice(6);
     if (!(e.shiftKey && cellSel.a && cellSel.key === key)) cellSel.a = h; // Shift+click extends the block
     Object.assign(cellSel, { key, b: h, drag: true, wrap: td.closest('.table-wrap') });
@@ -203,6 +243,9 @@ function setupCellSelect() {
   });
   document.addEventListener('mouseup', () => { cellSel.drag = false; });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.target.closest('input, textarea, dialog')) clearSel(); });
+  document.addEventListener('keydown', selKey);
+  // Focus going into an add row ends my block (the mouse already does this on mousedown): the others stop seeing it. Add rows have no row id to show.
+  document.addEventListener('focusin', e => { if (cellSel.a && e.target.closest && e.target.closest('tr.addrow')) { clearSel(); cxSelSoon(); } });
   document.addEventListener('copy', e => {
     if (!cellSel.a || cellSel.key !== state.tab || e.target.closest('input, textarea') || !getSelection().isCollapsed) return;
     const { rows, cols } = gridOf(cellSel.key), { r1, r2, c1, c2 } = cellBox();

@@ -24,12 +24,14 @@ function showLogin() {
   if (was) runHooks('logout');
   $('#app').hidden = true;
   $('#login').hidden = false;
+  window.LoginFx && LoginFx.start();
   $('#login-form [name=email]').focus();
 }
 
 function showApp(session) {
   $('#user-email').textContent = session.user.email || '';
   $('#login').hidden = true;
+  window.LoginFx && LoginFx.onSuccess();
   if (state.user === session.user.id) return; // token refresh etc.
   const same = state.lastUser === session.user.id; // logged in again after the session expired: keep typed rows
   state.user = state.lastUser = session.user.id;
@@ -46,9 +48,10 @@ function setupUi() {
     const f = e.target, err = $('.error', f), btn = $('button', f);
     err.textContent = '';
     btn.disabled = true;
+    window.LoginFx && LoginFx.onSubmit();
     const { error } = await db.auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
     btn.disabled = false;
-    if (error) err.textContent = viErr(error);
+    if (error) { err.textContent = viErr(error); window.LoginFx && LoginFx.onError(); }
     else f.password.value = '';
   });
   $('#logout').addEventListener('click', async () => {
@@ -96,13 +99,17 @@ const PAGE_CSS = {
 };
 function showTab(tab) {
   state.tab = tab;
+  const ln = LINES.find(l => l.id === state.line), ph = !!NAV[tab].line && !ln.ready; // a line without data yet: the shared placeholder instead of the screen
   $$('.nav-item').forEach(t => { if (t.dataset.tab === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
-  $$('.panel').forEach(p => { p.hidden = p.id !== 'panel-' + tab; });
-  $('#crumb').innerHTML = '<span class="m">' + NAV[tab].mod + '</span><span aria-hidden="true"> › </span><b>' + NAV[tab].label + '</b>';
+  $$('.panel').forEach(p => { p.hidden = p.id !== 'panel-' + (ph ? 'tc' : tab); });
+  document.body.classList.toggle('line-ph', ph);
+  $('#crumb').innerHTML = '<span class="m">' + (NAV[tab].mod || ln.label) + '</span><span aria-hidden="true"> › </span><b>' + NAV[tab].label + '</b>';
+  if (ph) $('#tc-note').textContent = 'Màn hình "' + NAV[tab].label + '" của ' + ln.label + ' sẽ có các cột và thao tác giống Cấu kiện. Dữ liệu chưa được tạo nên chưa xem hay nhập được. Để làm việc, chọn Cấu kiện.';
   $('#page-style').textContent = PAGE_CSS[tab] || '';
+  if (NAV[tab].roles) setAdm(true); // an admin screen opened from elsewhere: its card opens (not remembered)
   bcColour();
-  if (VIEWS[tab] && state.lists[tab].stale) loadList(tab);
-  if (tab === 'baocao' && bc.stale) loadBc();
+  if (!ph && VIEWS[tab] && state.lists[tab].stale) loadList(tab);
+  if (!ph && tab === 'baocao' && bc.stale) loadBc();
   fitTable();
   runHooks('tab', tab);
 }
@@ -114,9 +121,12 @@ function fitTable() {
 }
 addEventListener('resize', fitTable);
 
-// ---------- navigation: the left sidebar, built from MODULES ----------
-// A nav of buttons, the current screen marked aria-current="page" (a sidebar with group headings and a disabled module
-// is not a tab list). Thép cắt, when it comes, is one more entry with its own items; today it is only announced.
+// ---------- navigation: the left sidebar, built from LINES and MODULES ----------
+// A nav of buttons, the current screen marked aria-current="page". A product line (Cấu kiện, Thép cắt) is one row of data in
+// LINES; the switcher at the top of the sidebar sets state.line and the same menu (the first MODULES entry) serves every line.
+// Today only 'ck' has data: a line with ready:false shows the shared placeholder panel (#panel-tc). When Thép cắt's tables exist,
+// set ready:true and let lists.js / entry.js read state.line (runHooks('line', id) tells them when it changes).
+HOOKS.line = HOOKS.line || [];
 const ICON = { // 24 x 24 line icons in currentColor
   cauKien: '<path d="M5 5h14M5 19h14M12 5v14"/>', // an I-beam
   thepCat: '<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8.2 8.4 20 17M8.2 15.6 20 7"/>', // scissors
@@ -129,38 +139,100 @@ const ICON = { // 24 x 24 line icons in currentColor
   quanTri: '<path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/>', // shield
   nguoidung: '<circle cx="9" cy="8" r="3"/><path d="M3 19c.5-3.3 3-5 6-5s5.5 1.7 6 5M16 5.5a3 3 0 0 1 0 5.5M18 14.3c1.6.6 2.7 2.2 3 4.7"/>',
   nhatky: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
   mini: '<path d="M14 6l-6 6 6 6"/>'
 };
-const MODULES = [
-  { id: 'cauKien', label: 'Cấu kiện', groups: [
-    { label: 'Dữ liệu', items: [{ tab: 'lsx', label: 'Lệnh SX' }, { tab: 'bg', label: 'Bàn giao' }, { tab: 'xk', label: 'Xuất kho' }] },
-    { label: 'In', items: [{ tab: 'phieu', label: 'In phiếu XK' }, { tab: 'bangke', label: 'In bảng kê' }] },
-    { items: [{ tab: 'baocao', label: 'Báo cáo' }] }] }, // no heading: a separator (a "Báo cáo" heading over "Báo cáo" says nothing)
-  // Admin screens: hidden until admin.js learns the caller's role (it un-hides [data-roles] entries the role is in)
-  { id: 'quanTri', label: 'Quản trị', roles: ['root', 'admin'], groups: [{ items: [{ tab: 'nguoidung', label: 'Người dùng' }, { tab: 'nhatky', label: 'Nhật ký hoạt động' }] }] },
-  { id: 'thepCat', label: 'Thép cắt', soon: true }
+const LINES = [ // loai: the sổ tabs of the line (Thép cắt's are not decided: the same three until its data says otherwise)
+  { id: 'ck', label: 'Cấu kiện', icon: 'cauKien', loai: ['XCT', 'DC', 'GCN'], ready: true },
+  { id: 'tc', label: 'Thép cắt', icon: 'thepCat', loai: ['XCT', 'DC', 'GCN'], ready: false }
 ];
-const svg = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[k] + '</svg>';
-const NAV = {}; // tab -> { mod, label }, for the breadcrumb
+const MODULES = [
+  { id: 'menu', line: true, groups: [{ items: [{ tab: 'lsx', label: 'Lệnh SX' }, { tab: 'bg', label: 'Bàn giao' }, { tab: 'xk', label: 'Xuất kho' },
+    // hidden: registered (print.js opens them) but not in the menu; they are opened from icons in the Xuất kho table. Not part of a line.
+    { tab: 'phieu', label: 'In phiếu XK', hidden: true, mod: 'Cấu kiện', line: false }, { tab: 'bangke', label: 'In bảng kê', hidden: true, mod: 'Cấu kiện', line: false },
+    { tab: 'baocao', label: 'Báo cáo' }] }] },
+  // Admin screens: a collapsible card, hidden until admin.js learns the caller's role (it un-hides [data-roles] entries the role is in)
+  { id: 'quanTri', label: 'Quản trị', roles: ['root', 'admin'], groups: [{ items: [{ tab: 'nguoidung', label: 'Người dùng' }, { tab: 'nhatky', label: 'Nhật ký hoạt động', roles: ADM_ROLES.nhatky }] }] } // the log: root only (ADM_ROLES is set in admin.js)
+];
+const svg = (k, c) => '<svg viewBox="0 0 24 24"' + (c ? ' class="' + c + '"' : '') + ' aria-hidden="true">' + ICON[k] + '</svg>';
+const NAV = {}; // tab -> { mod, label, line, roles }, for the breadcrumb and the placeholder
+// The line is remembered for this browser tab's session only (a reload keeps it); a fresh login always starts on Cấu kiện so nobody
+// enters Thép cắt data by habit (the logout hook below clears it).
+localStorage.removeItem('line'); // an earlier version kept it for good
+state.line = LINES.some(l => l.id === sessionStorage.getItem('line')) ? sessionStorage.getItem('line') : 'ck';
+HOOKS.logout.push(() => { sessionStorage.removeItem('line'); setLine('ck'); });
+
+// Switch the product line (remembered). The screen stays the same tab; hooks hear about a real change.
+function setLine(id) {
+  if (!LINES.some(l => l.id === id)) id = 'ck';
+  const changed = state.line !== id;
+  state.line = id;
+  sessionStorage.setItem('line', id);
+  document.body.dataset.line = id; // CSS: the line's colours; --line-name is its name, e.g. content: var(--line-name)
+  document.body.style.setProperty('--line-name', JSON.stringify(LINES.find(l => l.id === id).label));
+  $$('.line-opt').forEach(b => { const on = b.dataset.line === id; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+  if (changed) { showTab(state.tab); runHooks('line', id); }
+}
+// What would be lost by leaving the current line: the add rows with something typed, an open Sửa dialog. Global on purpose: code that
+// owns the data (entry.js, a future Thép cắt screen) may replace it. Only asked of a line that has data (ready).
+function lineUnsaved() { return { rows: $$('tr.addrow').filter(t => t.dataset.dirty).length, dialog: $('#dlg').open }; }
+// A switch asked for by the user: confirm first when work would be left behind. Default focus is "Ở lại".
+function requestLine(id) {
+  const from = LINES.find(l => l.id === state.line), to = LINES.find(l => l.id === id), d = $('#line-dlg');
+  const u = to && to !== from && from.ready ? lineUnsaved() : { rows: 0, dialog: false };
+  if (!u.rows && !u.dialog) return setLine(id);
+  if (d.open) return;
+  $('#line-dlg-m').textContent = [u.rows && 'Còn ' + u.rows + ' dòng chưa lưu ở ' + from.label + '.', u.dialog && 'Đang mở hộp Sửa chưa lưu ở ' + from.label + '.', 'Chuyển sang ' + to.label + '?'].filter(Boolean).join(' ');
+  d.returnValue = '';
+  d.onclose = () => { if (d.returnValue === 'go') setLine(id); $('.line-opt[aria-checked=true]').focus(); }; // Esc = stay
+  d.showModal();
+}
+// Open / close the Quản trị card (keep: remember the choice)
+function setAdm(on, keep) {
+  const t = $('.mod-toggle'), b = $('.adm-body');
+  if (!t) return;
+  t.setAttribute('aria-expanded', on);
+  b.inert = !on;
+  if (keep) localStorage.setItem('adm', on ? '1' : '');
+}
+const navList = () => $$('.side-nav .nav-item, .side-nav .mod-toggle').filter(e => e.offsetParent && !e.closest('[inert]'));
 
 function setupNav() {
-  const nav = $('.side-nav'), body = document.body, mini = $('#side-mini');
-  nav.innerHTML = MODULES.map(m => m.soon
-    ? '<div class="mod soon"><button class="mod-name" type="button" aria-disabled="true" title="Kho ' + m.label + ': sắp có, chưa dùng được">' + svg(m.id) +
-      '<span class="lbl">' + m.label + '</span><span class="badge">Sắp có</span></button></div>'
-    : '<div class="mod"' + (m.roles ? ' data-roles="' + m.roles.join(',') + '" hidden' : '') + '><p class="mod-name" title="' + m.label + '">' + svg(m.id) + '<span class="lbl">' + m.label + '</span></p>' + m.groups.map(g =>
-      (g.label ? '<p class="grp" id="grp-' + g.items[0].tab + '">' + g.label + '</p><ul aria-labelledby="grp-' + g.items[0].tab + '">' : '<hr class="sep"><ul>') +
+  const nav = $('.side-nav'), body = document.body, mini = $('#side-mini'), sw = $('#linesw');
+  sw.innerHTML = LINES.map(l => '<button class="line-opt" type="button" role="radio" data-line="' + l.id + '" aria-label="' + l.label + '" title="' + l.label + '">' +
+    svg(l.icon) + '<span class="lbl">' + l.label + '</span></button>').join('');
+  sw.addEventListener('click', e => { const b = e.target.closest('.line-opt'); if (b) requestLine(b.dataset.line); });
+  sw.addEventListener('keydown', e => { // a radio group: arrows (and Home / End) move and choose; Tab leaves
+    const bs = $$('.line-opt', sw), i = bs.indexOf(document.activeElement);
+    const j = i < 0 ? null : { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: bs.length - 1 }[e.key];
+    if (j == null) return;
+    e.preventDefault();
+    const b = bs[(j + bs.length) % bs.length];
+    b.focus();
+    requestLine(b.dataset.line);
+  });
+  $('#tc-back').addEventListener('click', () => { requestLine('ck'); $('.line-opt[aria-checked=true]').focus(); });
+  nav.innerHTML = MODULES.map(m => {
+    const groups = m.groups.map(g =>
+      (g.label ? '<p class="grp" id="grp-' + g.items[0].tab + '">' + g.label + '</p><ul aria-labelledby="grp-' + g.items[0].tab + '">' : '<ul>') +
       g.items.map(it => {
-        NAV[it.tab] = { mod: m.label, label: it.label };
-        return '<li><button class="nav-item" type="button" id="tab-' + it.tab + '" data-tab="' + it.tab + '" aria-controls="panel-' + it.tab + '" title="' + it.label + '">' +
+        NAV[it.tab] = { mod: it.mod || m.label, label: it.label, line: it.line == null ? m.line : it.line, roles: it.roles || m.roles };
+        return '<li' + (it.hidden ? ' hidden data-hidden' : it.roles ? ' hidden data-roles="' + it.roles.join(',') + '"' : '') + '><button class="nav-item" type="button" id="tab-' + it.tab + '" data-tab="' + it.tab + '" aria-controls="panel-' + it.tab + '" title="' + it.label + '">' +
           svg(it.tab) + '<span class="lbl">' + it.label + '</span></button></li>';
-      }).join('') + '</ul>').join('') + '</div>').join('');
+      }).join('') + '</ul>').join('');
+    if (m.roles) return '<div class="mod adm" data-roles="' + m.roles.join(',') + '" hidden><button class="mod-name mod-toggle" type="button" aria-expanded="false" aria-controls="adm-body" title="' + m.label + '">' +
+      svg(m.id) + '<span class="lbl">' + m.label + '</span>' + svg('chev', 'chev') + '</button><div class="adm-body" id="adm-body" inert><div class="adm-in">' + groups + '</div></div></div>';
+    return '<div class="mod">' + groups + '</div>';
+  }).join('');
+  setLine(state.line);
+  setAdm(localStorage.getItem('adm') === '1');
   nav.addEventListener('click', e => {
-    const b = e.target.closest('.nav-item');
+    const b = e.target.closest('.nav-item'), t = e.target.closest('.mod-toggle');
     if (b) { showTab(b.dataset.tab); drawer(false); }
+    else if (t) setAdm(t.getAttribute('aria-expanded') !== 'true', true);
   });
   nav.addEventListener('keydown', e => { // Up / Down / Home / End move between the entries; Tab works as usual, Enter / Space open
-    const list = $$('.nav-item, .mod.soon .mod-name', nav), i = list.indexOf(document.activeElement);
+    const list = navList(), i = list.indexOf(document.activeElement);
     const j = i < 0 ? null : { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key];
     if (j == null) return;
     e.preventDefault();
@@ -200,7 +272,7 @@ function drawer(open) {
   btn.setAttribute('aria-expanded', open);
   $('.side-backdrop').hidden = !open;
   $('.main').inert = open;
-  if (open) ($('.nav-item[aria-current=page]') || $('.nav-item')).focus();
+  if (open) { const l = navList(); (l.find(e => e.matches('[aria-current=page]')) || l[0]).focus(); }
   else if (btn.offsetParent) btn.focus(); // ☰ is hidden once the window is wide again
 }
 

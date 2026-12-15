@@ -89,6 +89,10 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: .875rem; w
 .grid tbody tr[data-r] td:not(.act) { cursor: cell; }
 .grid tbody tr td.sel { /* specificity beats the even-row and hover backgrounds */ background: #cfe0f5; box-shadow: inset 0 0 0 1px #5b8fd0; }
 .grid .n { text-align: right; font-variant-numeric: tabular-nums; }
+/* Print icons after the Tham chiếu / Số PXK text in the Xuất kho list: same 16px stroke style as the sidebar icons, no effect on row height or the copied text */
+.grid .pbtn { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; width: 22px; height: 22px; margin: -4px 0 -4px .25rem; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; user-select: none; }
+.grid .pbtn:hover { background: #dbe3ea; color: var(--ink); }
+.grid .pbtn svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .grid .act { position: sticky; left: 0; z-index: 1; border-right: 1px solid var(--rule); white-space: nowrap; }
 .grid th.act { z-index: 2; }
 .grid .act .btn + .btn { margin-left: .3rem; }
@@ -100,6 +104,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: .875rem; w
 .grid tbody tr.addrow:has(+ tr.addrow) td { border-bottom: 1px solid #e6d58a; } /* thick line only under the last add row */
 .grid tbody tr.addrow.bad td { background: #fde7e7; }
 .grid tbody tr.addrow.bad td.act { box-shadow: inset 4px 0 var(--danger); }
+.rowerr { display: block; max-width: 13rem; margin-top: 2px; color: #a4160f; font: 600 11px/1.3 system-ui, sans-serif; white-space: normal; } /* why this row was not saved */
 .grid td.in { padding: 2px 3px; overflow: visible; }
 .grid td.in input {
   font: inherit; color: var(--ink); background: #fff; width: 100%; min-width: 7rem; min-height: 30px;

@@ -14,6 +14,15 @@ rồi mới tạo / đổi mật khẩu / khóa tài khoản đăng nhập.
 3. Mọi tài khoản khác đã đăng nhập trong 90 ngày qua phải được thêm vào khối SEED đầu file 010 (kèm vai trò), nếu không 010 sẽ liệt kê họ và dừng.
 4. Chạy `010_nguoi_dung.sql`, rồi chạy CẢ FILE `010_verify.sql` (từ `begin;` đến `rollback;`): không có dòng FAIL là đạt.
 
+## Root vô hình với admin (từ `013_root_an.sql`)
+Chạy `013_root_an.sql` (rồi `013_verify.sql`) trước khi triển khai lại function này. Từ đó:
+- Admin không thấy tài khoản root ở đâu cả. Với admin, e-mail của root được trả lời Y NHƯ e-mail không tồn tại:
+  `dat_lai_mat_khau` và `xoa` -> 404 "Không tìm thấy người dùng"; `tao` -> 409 "Email này đã có tài khoản đăng nhập từ trước nhưng
+  chưa nằm trong danh sách…" (giống mọi tài khoản Auth không có trong danh sách). Không bao giờ có "đã tồn tại" hay "không đủ quyền" lộ root.
+- Function này không trả danh sách hay nhật ký; chỉ `{ ok }` hoặc `{ error }`. Nhật ký chỉ root đọc được (RLS).
+- Admin vẫn không tạo / nâng lên admin hoặc root; root cuối cùng vẫn được bảo vệ.
+- Cột `created_by` của người do root tạo để trống (để admin không đọc được e-mail root ở cột đó).
+
 ## Before deploying (trước khi triển khai function)
 - Đã làm xong các bước trên. Function chỉ chạy đúng khi các hàm SQL của 010 đã có.
 

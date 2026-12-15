@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kho TP-BTP - xem thử màn đăng nhập</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../web/style.css">
+<link rel="stylesheet" href="../web/shell.css">
+<link rel="stylesheet" href="../web/login.css">
+</head>
+<body>
+<!-- Preview of the login screen. Mật khẩu "sai" gives an error; any other password signs in (fake, no server). -->
+<div class="lv-stage" id="lv-stage" aria-hidden="true"></div>
+
+<main id="login" class="center lv" hidden>
+  <form id="login-form" class="card lv-card">
+    <p class="lv-brand"><span class="lv-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20c0-6 2-11 4-15M10 20c0-5 2-9 4-13M15 20c0-4 1.5-7 4-10"/></svg></span><span>Kho TP-BTP</span></p>
+    <h1>Chào mừng trở lại</h1>
+    <p class="muted">Đăng nhập bằng tài khoản được cấp.</p>
+    <label class="f"><span>Email</span><input type="email" name="email" autocomplete="username" required></label>
+    <label class="f"><span>Mật khẩu</span><input type="password" name="password" autocomplete="current-password" required></label>
+    <p class="error" role="alert"></p>
+    <button class="btn primary" type="submit">Đăng nhập</button>
+  </form>
+</main>
+
+<div id="app" hidden style="padding:2rem">
+  <h2>Đã vào ứng dụng (giả lập)</h2>
+  <button class="btn" id="logout" type="button">Đăng xuất</button>
+</div>
+
+<script src="../web/login.js"></script>
+<script>
+'use strict';
+// Stand-in for app.js: the same hook calls the real app makes.
+const $ = s => document.querySelector(s);
+function showLogin() { $('#app').hidden = true; $('#login').hidden = false; window.LoginFx && LoginFx.start(); $('#login-form [name=email]').focus(); }
+function showApp() { $('#login').hidden = true; $('#app').hidden = false; window.LoginFx && LoginFx.onSuccess(); }
+$('#login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, err = $('.error', f), btn = $('button', f);
+  err.textContent = ''; btn.disabled = true;
+  window.LoginFx && LoginFx.onSubmit();
+  await new Promise(r => setTimeout(r, +(new URLSearchParams(location.search).get('delay') || 700)));  // the "server"
+  btn.disabled = false;
+  if (f.password.value === 'sai') { err.textContent = 'Email hoặc mật khẩu không đúng.'; window.LoginFx && LoginFx.onError(); }
+  else { f.password.value = ''; showApp(); }
+});
+$('#logout').addEventListener('click', showLogin);
+showLogin();
+</script>
+</body>
+</html>

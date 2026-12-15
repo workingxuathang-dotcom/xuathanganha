@@ -58,3 +58,6 @@ tr.cx-locked button:disabled { cursor: not-allowed; opacity: .5; }
   body.side-mini .cx-ol-n { display: inline; }
   body.side-mini .cx-ol-title { justify-content: center; margin: 0; }
 }
+/* a remote user's add rows, as empty read-only stand-ins: same columns, tinted in their colour; the cell they are in gets the outline + name flag (.cx-sel) */
+.grid tbody tr.cx-ghost td { background: color-mix(in srgb, var(--cx) 10%, white); color: #1b1f24; border-left: 0; height: 34px; padding: 2px 6px; }
+.grid tbody tr.cx-ghost td.act { border-left: 4px solid var(--cx); }

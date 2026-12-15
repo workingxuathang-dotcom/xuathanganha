@@ -41,6 +41,7 @@ function addRow(key, init, after) {
     st.textContent = 'Dòng mới: Tab sang ô kế, Enter lưu dòng, Esc bỏ dòng. Dán từ Excel được nhiều dòng, nhiều cột.';
   }
   updateBar(key);
+  collabTouch(); // the add-row area is open: the others see it now
   return tr;
 }
 
@@ -122,21 +123,25 @@ function pasteBlock(key, input, text) {
   if (start < 0 || !grid.length || (grid.length < 2 && grid[0].length < 2 && types[input.name] === 'text')) return false;
   const touched = [], dates = {}; // date columns are read as a whole, so day/month order is decided per column
   grid[0].forEach((_, j) => { const k = v.excel[start + j]; if (types[k] === 'date') dates[j] = parseDates(grid.map(r => (r[j] || '').trim())); });
-  let tr = input.closest('tr');
+  let tr = input.closest('tr'), done = 0, fixed = 0, bad = 0, skipped = 0, capped = false;
+  const cols = new Set(); // columns that landed in a box
   for (let i = 0; i < grid.length; i++) {
     if (i) {
       const nx = tr.nextElementSibling;
       tr = nx && nx.classList.contains('addrow') ? nx : addRow(key, null, tr);
-      if (!tr) break; // row cap reached, message already shown
+      if (!tr) { capped = true; break; } // row cap reached, message already shown
     }
+    done++;
     const got = new Set(); // fields that received a value
     let sttHit = false;
     grid[i].forEach((raw, j) => {
       const k = v.excel[start + j], el = k && $('input[name="' + k + '"]', tr);
-      if (!el) return; // sheet column the app has no input for (looked up or not stored)
+      if (!el) { if (raw.trim()) skipped++; return; } // sheet column the app has no input for (looked up or not stored)
+      cols.add(k);
       const txt = raw.replace(/\s*\n\s*/g, ' ').trim(), val = !txt ? (k === 'loai_hinh_xuat' ? LHX[state.loai] : '') : types[k] === 'num' ? finite(parseNum(txt)) : types[k] === 'date' ? (dates[j] ? dates[j][i] : parseDate(txt)) : txt;
       if (types[k] === 'num') putNum(el, val); else el.value = val == null ? '' : types[k] === 'date' ? vnDate(val) : val; // an empty date stays empty
       if (val == null) markBad(el, txt); else clearBad(el);
+      if (val == null && txt) bad++; else if (txt && types[k] !== 'text' && el.value !== txt) fixed++; // a date / number written in another form
       if (val) got.add(k);
       if (k === 'ma_stt') { sttHit = true; delete tr.dataset.seeded; }
     });
@@ -149,7 +154,36 @@ function pasteBlock(key, input, text) {
     if (sttHit) touched.push(tr);
   }
   if (v.lookup && touched.length) fillLookup(touched);
+  const notes = [fixed && fixed + ' ô được chuyển đổi (ngày, số)', bad && bad + ' ô không đọc được (để trống, ô báo lỗi)', skipped && skipped + ' ô bỏ qua (cột không có ô nhập ở đây)'].filter(Boolean);
+  const st = $('.status', $('#panel-' + key));
+  st.className = 'status' + (capped || bad ? ' error' : '');
+  st.textContent = 'Đã dán ' + done + ' dòng, ' + cols.size + ' cột' + (notes.length ? '; ' + notes.join(', ') : '') + (capped ? '. Dừng vì tối đa ' + MAX_ADD + ' dòng nhập cùng lúc' : '') + '.';
+  if (key === 'xk') addRows(key).forEach(flagHeld); // a held Số PXK is the more urgent message: it replaces the summary
+  fitTable(); // an error box is taller than a plain status line
   return true;
+}
+
+// ---------- row errors: the reason is written next to the row, not only in a tooltip ----------
+function rowErr(tr, msg, field) {
+  tr.classList.add('bad');
+  tr.title = msg;
+  let s = $('.rowerr', tr);
+  if (!s) { s = document.createElement('span'); s.className = 'rowerr'; $('td.act', tr).append(s); }
+  s.textContent = cap(msg);
+  const f = field && $('[name="' + field + '"]', tr);
+  if (f) f.setAttribute('aria-invalid', 'true');
+}
+function clearRowErr(tr) { tr.classList.remove('bad'); tr.title = ''; const s = $('.rowerr', tr); if (s) s.remove(); }
+// Xuất kho: the Số PXK typed or pasted into this row is being entered by someone else right now (collab.js): say so at once.
+// saveRows asks again right before it writes.
+function flagHeld(tr) {
+  const i = $('[name=so_pxk]', tr), so = i ? i.value.trim() : '';
+  if (so && heldElsewhere('xk', 'so_pxk').has(so)) {
+    const st = $('.status', $('#panel-xk')), msg = pxkHeldMsg(so);
+    tr.dataset.held = '1';
+    rowErr(tr, msg, 'so_pxk');
+    st.className = 'status error'; st.textContent = cap(msg) + '.';
+  } else if (tr.dataset.held) { delete tr.dataset.held; clearRowErr(tr); i.removeAttribute('aria-invalid'); }
 }
 
 // ---------- keyboard / events for the add-row block (delegated on tbody, set up once per list) ----------
@@ -162,6 +196,7 @@ function wireAddRows(key) {
     if (e.target.name === 'ma_stt') delete tr.dataset.seeded; // typed over: no longer ours to renumber
     if (key === 'lsx') syncWeight(tr, e);
     if (VIEWS[key].lookup && e.target.name === 'ma_stt') { clearTimeout(tr._t); tr._t = setTimeout(() => fillLookup([tr]), 300); }
+    if (key === 'xk' && e.target.name === 'so_pxk') flagHeld(tr);
   });
   tb.addEventListener('paste', e => {
     const tr = e.target.closest('tr.addrow');
@@ -184,8 +219,13 @@ function wireAddRows(key) {
     if (el.tagName !== 'INPUT' || e.altKey || e.ctrlKey || e.metaKey) return;
     let to = null;
     if (e.key === 'Tab') { // one Tab = one cell, on to the next/previous add row (a date input would eat a Tab per part)
-      const all = $$('input', tb).filter(i => i.closest('tr.addrow')), i = all.indexOf(el);
-      to = all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length];
+      const all = $$('input', tb).filter(i => i.closest('tr.addrow')), j = all.indexOf(el) + (e.shiftKey ? -1 : 1);
+      if (j < 0) to = el; // Shift+Tab on the very first cell: stay, never out of the grid
+      else if (j < all.length) to = all[j];
+      else { // Tab on the last cell of the last row: a new row, first cell (at the row cap the message shows and focus stays)
+        const nr = addRow(key);
+        to = nr ? $(nr.dataset.head ? '[name=ma_stt]' : 'input', nr) : el;
+      }
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // same column, row above/below
       const sib = e.key === 'ArrowUp' ? tr.previousElementSibling : tr.nextElementSibling;
       to = sib && sib.classList.contains('addrow') ? $('[name="' + el.name + '"]', sib) : el;
@@ -228,6 +268,7 @@ function cancelAll(key) {
 function closedRows(key) {
   updateBar(key);
   collabReserve();
+  collabTouch(false);
   if (addRows(key).length) return;
   state.lists[key].nextNum = null;
   if (!$('#panel-' + key + ' tbody tr')) loadList(key);
@@ -337,7 +378,9 @@ async function writeRows(table, rows, ph = []) {
   try { res = await (xk ? t.upsert(rows, { onConflict: 'client_id', ignoreDuplicates: true }).select('client_id,so_pxk') : t.insert(rows)); }
   catch (e) { res = { error: e }; }
   if (res.error) throw xk && !res.error.code ? ruleErr(LOST) : res.error; // no code: the answer was lost, not refused
-  return xk ? realPxk(rows, res.data, ph) : null;
+  const out = xk ? await realPxk(rows, res.data, ph) : null;
+  if (out && out.so) collabIssued(out.so); // the number is mine until I am done with the phiếu (collab.js)
+  return out;
 }
 
 // The one save path for add rows (Enter, Lưu, Lưu tất cả): check every row first, then one all-or-nothing write.
@@ -347,10 +390,10 @@ async function saveRows(key, rows) {
   if (!rows.length || s.saving) return null;
   s.saving = true;
   s.issued = null;
-  rows.forEach(tr => { tr.classList.remove('bad'); tr.title = ''; $$('input', tr).forEach(i => { i.readOnly = true; if (i.dataset.bad == null) i.removeAttribute('aria-invalid'); }); });
+  rows.forEach(tr => { clearRowErr(tr); delete tr.dataset.held; $$('input', tr).forEach(i => { i.readOnly = true; if (i.dataset.bad == null) i.removeAttribute('aria-invalid'); }); });
   const cols = v.cols.filter(x => x.list && x.e), errs = new Map();
   let datas, issued, ph = [];
-  const fail = (i, msg, field) => { if (!errs.has(i)) errs.set(i, { msg, field }); };
+  const fail = (i, msg, field, short) => { if (!errs.has(i)) errs.set(i, { msg, field, short }); };
   st.className = 'status';
   st.textContent = one ? 'Đang lưu…' : 'Đang kiểm tra ' + rows.length + ' dòng…';
   try {
@@ -358,9 +401,9 @@ async function saveRows(key, rows) {
     const held = key === 'xk' ? heldElsewhere('xk', 'so_pxk') : null;
     datas.forEach((d, i) => {
       const bad = $('input[data-bad]', rows[i]);
-      if (bad) fail(i, badMsg(key, bad), bad.name);
+      if (bad) { const col = v.cols.find(x => x.k === bad.name); fail(i, badMsg(key, bad), bad.name, (col.t === 'date' ? 'ngày' : 'số') + ' không hợp lệ: ' + col.l + ' "' + bad.dataset.bad + '"'); }
       if (isPh(d.so_pxk)) fail(i, 'Số PXK không được bắt đầu bằng #', 'so_pxk');
-      else if (held && d.so_pxk && held.has(d.so_pxk)) fail(i, 'Số PXK ' + d.so_pxk + ' đang được người khác nhập', 'so_pxk');
+      else if (held && d.so_pxk && held.has(d.so_pxk)) { fail(i, pxkHeldMsg(d.so_pxk), 'so_pxk'); rows[i].dataset.held = '1'; } // 'held': typing another number clears the message
       if (!d.ma_stt) fail(i, 'chưa nhập Mã STT', 'ma_stt');
       else if (key === 'lsx' && cols.every(c => c.k === 'ma_stt' || c.t === 'date' || d[c.k] == null || d[c.k] === '')) fail(i, 'dòng trống, hãy nhập dữ liệu hoặc bấm Hủy dòng này', 'ma_stt');
     });
@@ -379,14 +422,11 @@ async function saveRows(key, rows) {
       stts.forEach((m, i) => { if (have.has(m)) fail(i, 'Mã STT ' + m + ' đã có dòng Bàn giao. Hãy tìm dòng đó và bấm Sửa thay vì thêm dòng mới', 'ma_stt'); });
     }
     if (errs.size) {
-      errs.forEach(({ msg, field }, i) => {
-        rows[i].classList.add('bad');
-        rows[i].title = msg;
-        if (field) $('[name="' + field + '"]', rows[i]).setAttribute('aria-invalid', 'true');
-      });
+      errs.forEach(({ msg, field, short }, i) => rowErr(rows[i], short || msg, field));
       const [i0, e0] = errs.entries().next().value;
-      st.className = 'status error';
+      st.className = 'status error'; // a live region: the first reason is read out
       st.textContent = one ? cap(e0.msg) + '.' : errs.size + ' dòng lỗi, chưa lưu dòng nào. Dòng ' + (i0 + 1) + ': ' + e0.msg + '.';
+      rows[i0].scrollIntoView({ block: 'nearest' });
       ($('[aria-invalid=true]', rows[i0]) || $('input', rows[i0])).focus();
       return null;
     }
@@ -397,13 +437,23 @@ async function saveRows(key, rows) {
     datas.forEach((d, i) => { d.loai = loai; if (key === 'xk') d.client_id = clientId(rows[i].dataset, d); });
     if (key === 'xk' && !(await pxkJoinOk(loai, datas))) { st.textContent = 'Chưa lưu dòng nào.'; return null; }
     if (key === 'xk') await reuseStored(ph, prior);
+    if (key === 'xk') { // the answers above took time: a phiếu locked by someone else meanwhile still blocks, right before the write
+      const late = heldElsewhere('xk', 'so_pxk'), at = datas.findIndex(d => d.so_pxk && late.has(d.so_pxk));
+      if (at >= 0) throw Object.assign(ruleErr(pxkHeldMsg(datas[at].so_pxk), 'so_pxk'), { row: at });
+    }
     issued = await writeRows(v.table, datas, ph);
   } catch (ex) {
+    const reseeded = key === 'lsx' && ex.code === '23505' && reseedStt(key, ex);
     st.className = 'status error';
-    st.textContent = key === 'lsx' && ex.code === '23505' && reseedStt(key, ex) ? 'Mã STT tự động đã có người khác dùng; đã đổi số mới, hãy bấm Lưu lại.'
-      : viErr(ex) + (one || ex.message === LOST ? '' : ' Chưa lưu dòng nào.');
-    if (one) {
-      const f = $('[name="' + (errField(ex) || '') + '"]', rows[0]) || $('input', rows[0]);
+    st.textContent = reseeded ? 'Mã STT tự động đã có người khác dùng; đã đổi số mới, hãy bấm Lưu lại.'
+      : viErr(ex) + (one || ex.message === LOST || ex.row != null ? '' : ' Chưa lưu dòng nào.');
+    // Which row(s) the server or a late check refused: the reason goes next to them.
+    const m = /\(loai, ma_stt\)=\([^,]*, (.*?)\)/.exec(ex.details || ''), code = m && normStt(m[1]);
+    const hit = ex.row != null ? [rows[ex.row]] : ex.code === '23505' && code ? rows.filter(tr => normStt($('[name=ma_stt]', tr).value) === code) : one ? [rows[0]] : [];
+    if (ex.row != null) rows[ex.row].dataset.held = '1';
+    if (!reseeded) hit.forEach(tr => rowErr(tr, ex.code === '23505' ? 'Mã STT trùng, đã có trong sổ' : viErr(ex), errField(ex)));
+    if (one || hit.length) {
+      const tr = hit[0] || rows[0], f = $('[name="' + (errField(ex) || '') + '"]', tr) || $('input', tr);
       if (errField(ex)) f.setAttribute('aria-invalid', 'true');
       f.focus();
     }
@@ -415,6 +465,7 @@ async function saveRows(key, rows) {
   // Saved: take the rows out before reloading, so loadList never keeps them and they are never saved twice.
   rows.forEach(dropRow);
   collabReserve();
+  collabTouch(); // my add rows are gone: let go of their Số PXK now, not at the next keystroke
   s.nextNum = null; // the database changed
   s.page = 0; // newest first: the saved rows show right under the add rows
   updateBar(key);
@@ -467,7 +518,7 @@ function openBulk() {
         return;
       }
       if (isPh(head.so_pxk)) { err.textContent = 'Số PXK không được bắt đầu bằng #.'; return; }
-      if (head.so_pxk && heldElsewhere('xk', 'so_pxk').has(head.so_pxk)) { err.textContent = 'Số PXK ' + head.so_pxk + ' đang được người khác nhập.'; return; }
+      if (head.so_pxk && heldElsewhere('xk', 'so_pxk').has(head.so_pxk)) { err.textContent = cap(pxkHeldMsg(head.so_pxk)) + '.'; return; }
       const rows = list.map(ma => Object.assign({}, head, { loai: state.loai, ma_stt: ma }));
       const prior = rows.map(r => r.so_pxk ? null : (cids.get(r.ma_stt) || {}).cid); // placeholder lines only (see saveRows)
       const ph = newPhieu(rows); // empty Số PXK: one new phiếu for all the lines
@@ -475,6 +526,7 @@ function openBulk() {
       if (!(await pxkJoinOk(state.loai, rows))) { err.textContent = 'Chưa thêm dòng nào.'; return; }
       btn.textContent = 'Đang thêm…';
       await reuseStored(ph, prior);
+      if (head.so_pxk && heldElsewhere('xk', 'so_pxk').has(head.so_pxk)) { err.textContent = cap(pxkHeldMsg(head.so_pxk)) + '.'; return; } // locked meanwhile
       const issued = await writeRows('xuat_kho', rows, ph);
       $('#dlg').close();
       toast('Đã thêm ' + rows.length + ' dòng xuất kho' + (issued && issued.so ? ' vào phiếu ' + issued.so : '') + '.' + (issued && issued.warn ? ' ' + issued.warn : ''));

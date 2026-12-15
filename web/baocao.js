@@ -8,8 +8,8 @@
 const SOC = c('loai', 'Sổ', 'so');
 const BC_REPS = { dash: 'Tổng quan', th: 'Tình hình theo công trình / Mã STT', xn: 'Xuất kho theo khoảng ngày', ph: 'Danh sách phiếu xuất kho', tm: 'Xuất kho theo tháng' };
 const SLKL = [c('sl_lenh', 'SL lệnh', 'num'), c('sl_bg', 'SL đã BG', 'num'), c('sl_xuat', 'SL đã xuất', 'num'), c('sl_con', 'SL còn lại', 'num'),
-  c('kl_lenh', 'KL lệnh', 'num'), c('kl_xuat', 'KL đã xuất', 'num'), c('kl_con', 'KL còn lại', 'num')];
-const XUAT = [c('so_phieu', 'Số phiếu', 'num'), c('so_dong', 'Số dòng', 'num'), c('sl', 'Số lượng', 'num'), c('kl', 'Khối lượng', 'num')];
+  c('kl_lenh', 'KL lệnh (kg)', 'num'), c('kl_xuat', 'KL đã xuất (kg)', 'num'), c('kl_con', 'KL còn lại (kg)', 'num')];
+const XUAT = [c('so_phieu', 'Số phiếu', 'num'), c('so_dong', 'Số dòng', 'num'), c('sl', 'Số lượng', 'num'), c('kl', 'KL (kg)', 'num')];
 // One column set per view (a report, or a report + its "Gom theo").
 const BC_COLS = {
   ct: [c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'), SOC, c('so_dong', 'Số mã STT', 'num'), ...SLKL],
@@ -267,7 +267,7 @@ function bcKpi(t) {
   const tan = v => '<small class="sub">≈ ' + esc(fmtTan(v)) + ' tấn</small>'; // beside the exact kg: the same figure the dashboard shows
   const pct = esc(pctDone(l, x, con)), p = l > 0 ? Math.max(0, Math.min(100, x / l * 100)).toFixed(1) : 0;
   const tile = (label, v, neg, sub) => '<div' + (neg ? ' class="neg"' : '') + '><dt>' + label + '</dt><dd>' + (neg ? '<span class="flag">vượt</span>' : '') + v + '</dd>' + (sub || '') + '</div>';
-  return tile('Tổng KL lệnh', amt(l), 0, tan(l)) + tile('<i class="done"></i>KL đã xuất', amt(x), 0, tan(x)) + tile('<i class="left"></i>KL còn lại', amt(con), over, tan(con)) +
+  return tile('KL lệnh (kg)', amt(l), 0, tan(l)) + tile('<i class="done"></i>KL đã xuất (kg)', amt(x), 0, tan(x)) + tile('<i class="left"></i>KL còn lại (kg)', amt(con), over, tan(con)) +
     tile('% đã xuất', pct, over, '<span class="sub meter" aria-hidden="true" style="--p:' + p + '%"></span>');
 }
 
@@ -286,12 +286,12 @@ function bcHbars(view, rows) {
   });
   const max = Math.max(0, ...top.map(b => b.seg.reduce((s, x) => s + x[1], 0)));
   const more = n => rows.length > n ? 'và ' + (rows.length - n).toLocaleString('vi-VN') + ' ' + BC_UNIT[view] + ' khác' : '';
-  return '<p class="cap"><span>' + (th ? 'KL lệnh theo ' : 'Khối lượng xuất theo ') + (bySo ? 'sổ' : view === 'xn_lhx' ? 'loại hình xuất' : 'công trình') + '</span>' +
+  return '<p class="cap"><span>' + (th ? 'KL lệnh (kg) theo ' : 'KL xuất (kg) theo ') + (bySo ? 'sổ' : view === 'xn_lhx' ? 'loại hình xuất' : 'công trình') + '</span>' +
     (more(5) ? '<span class="more"><span class="m10">' + more(10) + '</span><span class="m5">' + more(5) + '</span></span>' : '') + '</p>' +
     '<div class="hb">' + top.map(({ r, i, seg, over }) => {
       const name = r[kn] == null ? (view === 'xn_lhx' || bySo ? '(trống)' : '(không có Mã CT)') : bySo ? soNames(r[kn]) : String(r[kn]), ten = r[kt];
       const tip = [name + (ten ? ' ' + ten : '')].concat(th ? ['KL lệnh: ' + num(r.kl_lenh), 'KL đã xuất: ' + num(r.kl_xuat),
-        over ? 'Xuất vượt lệnh: ' + num(-r.kl_con) : 'KL còn lại: ' + num(r.kl_con)] : ['Khối lượng: ' + num(r.kl)]).join('\n');
+        over ? 'Xuất vượt lệnh: ' + num(-r.kl_con) : 'KL còn lại: ' + num(r.kl_con)] : ['KL (kg): ' + num(r.kl)]).join('\n');
       return '<div class="row"' + (view === 'ct' && r.ma_ct != null ? ' data-act="ct" data-i="' + i + '"' : '') + ' title="' + esc(tip) + '">' +
         '<span class="lab"><b>' + esc(name) + '</b>' + (ten ? ' <span class="ten">' + esc(ten) + '</span>' : '') + '</span>' +
         '<span class="val">' + (over ? '<span class="flag">vượt</span>' : '') + esc(NFC.format(pos(r[kv]))) + '</span><span class="track">' +
@@ -313,7 +313,7 @@ function bcDays(view, rows, o) {
   let ticks = '';
   for (let d = a; d <= b; d += step) ticks += '<span' + at(d, 0) + '>' + iso(d).slice(8, 10) + '/' + iso(d).slice(5, 7) + (yr ? '/' + iso(d).slice(2, 4) : '') + '</span>';
   const peak = rows.find(r => r.kl === max);
-  return '<p class="cap">Khối lượng xuất theo ngày, ' + vnDate(iso(a)) + ' – ' + vnDate(iso(b)) + '</p><div class="days" style="--n:' + n + '"><div class="plot">' +
+  return '<p class="cap">KL xuất (kg) theo ngày, ' + vnDate(iso(a)) + ' – ' + vnDate(iso(b)) + '</p><div class="days" style="--n:' + n + '"><div class="plot">' +
     rows.map((r, i) => '<i' + at(ds[i], h(r.kl)) + ' title="' + esc(vnDate(r.nhom) + ': ' + num(r.kl)) + '"></i>').join('') +
     (max > 0 ? '<b' + at(day(peak.nhom), 100) + '>' + esc(NFC.format(max)) + '</b>' : '') + '</div><div class="ticks">' + ticks + '</div></div>';
 }
@@ -321,7 +321,7 @@ function bcDays(view, rows, o) {
 // Month chart: Khối lượng bars scaled to the year's largest month.
 function bcMonths(view, rows, o) {
   const max = Math.max(0, ...rows.map(r => r.kl));
-  return '<p class="cap">Khối lượng xuất theo tháng, năm ' + esc(o.nam) + '</p><div class="bars">' + rows.map(r =>
+  return '<p class="cap">KL xuất (kg) theo tháng, năm ' + esc(o.nam) + '</p><div class="bars">' + rows.map(r =>
     '<div class="bar" style="--h:' + (max > 0 ? Math.max(0, r.kl) / max * 100 : 0).toFixed(2) + '%" title="Tháng ' + esc(r.thang) + ': ' + esc(num(r.kl)) + '">' +
     '<span class="track"><span class="fill"></span>' + (r.kl ? '<span class="v">' + esc(num(Math.round(r.kl))) + '</span>' : '') + '</span>' +
     '<span class="m">T' + esc(r.thang) + '</span></div>').join('') + '</div>';

@@ -76,7 +76,7 @@ body {
   box-shadow: 0 20px 40px -20px color-mix(in srgb, var(--so) 75%, #000), inset 0 1px 0 rgba(255, 255, 255, .25);
 }
 .side :focus-visible, .side-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.side-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 4rem; padding: .6rem .6rem .4rem .9rem; flex: none; }
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 3.25rem; padding: .45rem .6rem .3rem .9rem; flex: none; }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.0625rem; white-space: nowrap; }
 .brand::before { /* an I-beam mark in a soft tile */
   content: ''; flex: none; width: 32px; height: 32px; border-radius: 11px; border: 1px solid rgba(255, 255, 255, .3);
@@ -92,17 +92,27 @@ body {
 }
 .side-btn:hover { background: rgba(255, 255, 255, .24); }
 .side svg, .side-btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.side-nav { flex: 1 1 auto; display: flex; flex-direction: column; padding: .25rem .5rem .9rem; }
+.side-nav { flex: 1 1 auto; display: flex; flex-direction: column; padding: .1rem .5rem .6rem; }
 .side-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* icons sit in soft rounded tiles */
 .side :is(.nav-item, .mod-name) > svg { box-sizing: border-box; width: 32px; height: 32px; padding: 6px; border-radius: 11px; background: rgba(255, 255, 255, .13); }
+/* the product-line switcher: a dark capsule of two text pills (the chosen one white), icons only when the sidebar is collapsed */
+.linesw { flex: none; display: flex; gap: 2px; margin: 0 .6rem .5rem; padding: 3px; border: 1px solid rgba(255, 255, 255, .24); border-radius: 999px; background: rgba(0, 0, 0, .24); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25); }
+.line-opt {
+  flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 34px; padding: 0 .5rem;
+  border: 0; border-radius: 999px; background: none; color: #fff; font: inherit; font-size: .875rem; font-weight: 600; white-space: nowrap; cursor: pointer;
+  transition: background-color .15s, color .15s;
+}
+.line-opt svg { display: none; }
+.line-opt:hover:not([aria-checked=true]) { background: rgba(255, 255, 255, .18); }
+.line-opt[aria-checked=true] { background: #fff; color: var(--shade); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+.line-opt[aria-checked=true]:focus-visible { outline-color: #fff; outline-offset: 2px; }
 .mod-name { display: flex; align-items: center; gap: .6rem; margin: .1rem 0; padding: .25rem .3rem; font-size: 1rem; font-weight: 700; }
 .mod-name > svg { background: rgba(255, 255, 255, .22); }
 .grp { margin: .55rem 0 .2rem; padding: 0 .8rem; font-size: .75rem; font-weight: 600; letter-spacing: .02em; color: rgba(255, 255, 255, .8); }
-.sep { margin: .5rem .8rem; border: 0; border-top: 1px solid rgba(255, 255, 255, .2); }
 .nav-item {
-  position: relative; display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 44px; padding: .2rem .5rem .2rem .55rem;
+  position: relative; display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 40px; padding: .15rem .5rem .15rem .55rem;
   border: 0; border-radius: 16px; background: none; color: #fff; font: inherit; font-size: .9375rem; text-align: left; cursor: pointer;
   transition: background-color .15s;
 }
@@ -115,19 +125,26 @@ body {
 .nav-item[aria-current=page] { background: #fff; color: var(--so); font-weight: 700; }
 .nav-item[aria-current=page]::before { opacity: 1; transform: none; }
 .nav-item[aria-current=page] > svg { background: var(--so-tint); }
-/* the admin module: its own inset glass card, an amber heading tile */
-.mod[data-roles] { margin-top: .7rem; padding: .3rem .25rem .35rem; border: 1px solid rgba(255, 255, 255, .2); border-radius: 22px; background: rgba(255, 255, 255, .08); }
-.mod[data-roles] .mod-name > svg { background: #f6d28b; color: #3a2704; }
-.mod[data-roles] .sep { display: none; } /* the card is the separation */
-/* Thép cắt: announced, not usable: dashed, dimmed, pinned to the bottom */
-.mod.soon { margin-top: auto; padding-top: .5rem; }
-.mod.soon .mod-name {
-  display: flex; width: 100%; margin: 0; padding: .3rem .5rem .3rem .3rem; border: 1.5px dashed rgba(255, 255, 255, .5); border-radius: 18px; background: none;
-  color: rgba(255, 255, 255, .82); font: inherit; font-weight: 600; text-align: left; cursor: not-allowed;
-}
-.mod.soon .mod-name > svg { background: rgba(255, 255, 255, .08); }
-.badge { margin-left: auto; padding: 0 .5rem; border: 1px solid currentColor; border-radius: 999px; font-size: .75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+/* the admin module: its own inset glass card, an amber heading tile; a toggle that opens and closes it (closed unless remembered open) */
+.mod.adm { margin-top: .5rem; padding: .15rem .25rem; border: 1px solid rgba(255, 255, 255, .2); border-radius: 22px; background: rgba(255, 255, 255, .08); }
+.mod.adm .mod-name > svg { background: #f6d28b; color: #3a2704; }
+.mod-toggle { width: 100%; min-height: 40px; margin: 0; border: 0; border-radius: 18px; background: none; color: #fff; font: inherit; font-size: .9375rem; font-weight: 700; text-align: left; cursor: pointer; }
+.mod-toggle:hover { background: rgba(255, 255, 255, .13); }
+.side .mod-toggle > svg.chev { width: 20px; height: 20px; margin-left: auto; padding: 0; border-radius: 0; background: none; transition: transform .2s; }
+.mod-toggle[aria-expanded=true] > svg.chev { transform: rotate(180deg); }
+.adm-body { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .2s ease, visibility 0s linear .2s; }
+.mod-toggle[aria-expanded=true] + .adm-body { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows .2s ease; }
+.adm-in { min-height: 0; overflow: hidden; }
 #side-mini svg { transition: transform .15s; }
+
+/* touch: every sidebar target is at least 40px (the nav items 44px); with a mouse the smallest is 34px */
+@media (pointer: coarse) { .nav-item, .mod-toggle { min-height: 44px; } .line-opt, body.side-mini .line-opt { min-height: 40px; } }
+
+/* the placeholder of a product line without data (Thép cắt): one shared panel */
+.ph-box { max-width: 36rem; margin: .5rem 0; padding: 1.1rem 1.4rem 1.3rem; border: 1px solid var(--glass-line); border-radius: 20px; background: var(--glass); box-shadow: var(--shadow-soft); color: var(--ink); }
+.ph-box h2 { margin: 0 0 .4rem; font-size: 1.25rem; }
+.ph-box p { margin: 0 0 1rem; line-height: 1.5; }
+body.line-ph .topbar .so { display: none; }
 
 /* the menu button in the top bar (phone) */
 .topbar .side-btn { width: 44px; height: 44px; border-color: var(--btn-line); background: var(--glass); color: var(--ink); box-shadow: var(--shadow-soft); }
@@ -139,28 +156,33 @@ body {
 @media (min-width: 900px) {
   .side-btn.menu { display: none; }
   body.side-mini .side { width: 3.75rem; }
-  body.side-mini .side :is(.lbl, .badge, .brand) { display: none; }
+  body.side-mini .side :is(.lbl, .chev, .brand) { display: none; }
   body.side-mini .side-head { justify-content: center; padding-inline: 0; }
   body.side-mini .side-nav { padding-inline: .4rem; }
   body.side-mini :is(.nav-item, .mod-name) { justify-content: center; padding-inline: 0; }
   body.side-mini .nav-item::before { left: 1px; width: 3px; height: 18px; margin-top: -9px; }
   body.side-mini .nav-item[aria-current=page] > svg { background: transparent; }
   body.side-mini .grp { height: 1px; margin: .5rem .5rem; padding: 0; overflow: hidden; font-size: 0; background: rgba(255, 255, 255, .22); }
-  body.side-mini .sep { margin-inline: .5rem; }
-  body.side-mini .mod[data-roles] { padding-inline: 0; }
-  body.side-mini .mod.soon .mod-name { padding-inline: 0; border-radius: 16px; }
+  body.side-mini .mod.adm { padding-inline: 0; }
+  body.side-mini .mod-toggle { justify-content: center; padding-inline: 0; }
+  body.side-mini .linesw { flex-direction: column; margin-inline: .4rem; border-radius: 24px; }
+  body.side-mini .line-opt { min-height: 36px; padding: 0; }
+  body.side-mini .line-opt svg { display: block; width: 20px; height: 20px; }
   body.side-mini #side-mini svg { transform: rotate(180deg); }
 }
 
 /* ---------- top bar: glass capsules floating on the gradient ---------- */
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: 12px .75rem 4px 1rem; color: var(--ink); }
+/* the line label: a solid pill in the line colour (--shade is its dark), the same size for both lines, so neither looks like the default.
+   The dot is the sổ colour (--sub), the second layer, ringed in white so it reads on any line colour. */
 .crumb {
   flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  height: 40px; line-height: 38px; font-size: .9375rem; color: #36424e;
-  border: 1px solid var(--glass-line); border-radius: 999px; background: var(--glass); box-shadow: var(--shadow-soft);
+  height: 40px; line-height: 38px; font-size: .9375rem; color: #fff;
+  border: 1px solid rgba(255, 255, 255, .45); border-radius: 999px; background-color: var(--shade); box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(255, 255, 255, .22);
 }
-.crumb::before { content: ''; display: inline-block; width: .55rem; height: .55rem; margin-right: .55rem; border-radius: 50%; background: var(--so); vertical-align: .04em; }
-.crumb b { color: var(--ink); font-weight: 700; }
+.crumb::before { content: ''; display: inline-block; width: .6rem; height: .6rem; margin-right: .55rem; border-radius: 50%; background: var(--sub); box-shadow: 0 0 0 2px #fff; vertical-align: .04em; }
+.crumb .m { font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.crumb b { color: #fff; font-weight: 600; }
 .so span { min-height: 32px; }
 .user {
   margin-left: auto; display: flex; align-items: center; gap: .6rem; padding: 3px 3px 3px 4px; font-size: .875rem;
@@ -202,7 +224,7 @@ body {
   .seg span { min-height: 36px; font-size: .875rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .side, #side-mini svg, .nav-item, .nav-item::before, .btn, .so span, .seg span { transition: none; }
+  .side, #side-mini svg, .nav-item, .nav-item::before, .line-opt, .mod-toggle > svg.chev, .adm-body, .btn, .so span, .seg span { transition: none; }
   .btn:active:not(:disabled) { transform: none; }
 }
 
@@ -229,6 +251,14 @@ body { --so-viz: #5b8cff; }
 body[data-loai="DC"] { --so-viz: #e76624; } body[data-loai="GCN"] { --so-viz: #00a888; }
 body[data-bc="ALL"] { --so-viz: #c4c8cf; } body[data-bc="XCT"] { --so-viz: #5b8cff; }
 body[data-bc="DC"] { --so-viz: #e76624; } body[data-bc="GCN"] { --so-viz: #00a888; }
+
+/* ---------- product lines: each has its own colour over the whole shell (sidebar, page tint, table header line, primary buttons, the label pill) ----------
+   Cấu kiện is today's look: the sổ colour (blue / rust / teal / slate) is the shell colour. Thép cắt is violet whatever the sổ, a hue none of the
+   three sổ colours uses; the sổ colour then lives on as --sub (the dot in the label pill, and for later use). */
+body { --sub: #1f4e79; --line: var(--so); }
+body[data-loai="DC"] { --sub: #8a4a06; } body[data-loai="GCN"] { --sub: #0e5c55; }
+body[data-bc="ALL"] { --sub: #3d4b59; } body[data-bc="XCT"] { --sub: #1f4e79; } body[data-bc="DC"] { --sub: #8a4a06; } body[data-bc="GCN"] { --sub: #0e5c55; }
+body[data-line="tc"] { --line: #4b3aa0; --so: #4b3aa0; --so-tint: #e9e6f6; --so-viz: #b3a6ff; }
 
 .table-wrap { border-radius: 16px; }
 .bc-kpi, .bc-chart {
@@ -296,7 +326,7 @@ dialog::backdrop { background: rgba(22, 20, 52, .6); }
 @media (min-width: 641px) { .panel { padding: .4rem .75rem .75rem; } }
 @media (min-width: 641px) and (pointer: fine) {
   .topbar { padding-block: 6px 0; gap: .35rem .6rem; }
-  .crumb { height: 34px; line-height: 32px; font-size: .875rem; }
+  .crumb { height: 36px; line-height: 34px; font-size: .9375rem; }
   .so span, .so input:checked + span { min-height: 28px; }
   .so legend { line-height: 28px; }
   #logout { min-height: 30px; }
@@ -326,5 +356,5 @@ dialog::backdrop { background: rgba(22, 20, 52, .6); }
    the dashboard starts one row higher. Narrower, they stay on their own row under the tabs. */
 @media (min-width: 1200px) and (pointer: fine) {
   #panel-baocao { position: relative; }
-  #panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .toolbar[data-rep=dash] { position: absolute; left: 13rem; top: -2.5rem; height: 36px; z-index: 1; }
+  #panel-baocao:has(.toolbar[data-rep=dash]:not([hidden])) > .toolbar[data-rep=dash] { position: absolute; left: 15.5rem; top: -2.5rem; height: 36px; z-index: 1; }
 }
