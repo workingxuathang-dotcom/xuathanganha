@@ -1,3 +1,4 @@
+-- SUPERSEDED by 012_verify.sql: after 012 the smallest-unused rule has a floor, so run 012_verify.sql instead of this file.
 -- 011_verify: proves what 011_so_pxk_lap_day.sql does, then ROLLS BACK (no row, user, number or setting is kept;
 -- only a few id numbers are used up, because sequences do not roll back). Run in the Supabase SQL editor after 011.
 -- It runs as a TEMPORARY admin user (auth.users + app_users rows, rolled back) with role authenticated, as the app does.
