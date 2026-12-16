@@ -6,9 +6,11 @@
 (() => {
 const RANK = { root: 0, admin: 1, user: 2 };
 const ROLE_NAME = { root: 'Root', admin: 'Admin', user: 'Người dùng' };
-const SRC_NAME = { app: 'App', import: 'Import', sql: 'SQL' };
+const SRC_NAME = { app: 'App', import: 'Import', sql: 'SQL', khoi_phuc: 'Khôi phục' };
+const BANG = { lenh_sx: 'Lệnh SX', ban_giao: 'Bàn giao', xuat_kho: 'Xuất kho' }; // the tables an undo (Khôi phục) can touch
+const KP_OPS = ['INSERT', 'UPDATE', 'DELETE'];
 const MIN_PW = 10;
-const adm = { role: null, email: '', gen: 0, busy: false, users: [], reqU: 0, lg: { built: false, page: 0, count: 0, req: 0, rows: [] }, usersBuilt: false };
+const adm = { role: null, email: '', gen: 0, busy: false, users: [], reqU: 0, lg: { built: false, page: 0, count: 0, req: 0, rows: [], done: new Set(), moi: new Map() }, usersBuilt: false };
 // Who may open each admin screen: the ONE place. The sidebar (MODULES in app.js) can read it as ADM_ROLES.nhatky etc.; the server still has the
 // last word (RLS: the log is readable by root only, and root rows are never sent to an admin, see 013_root_an.sql).
 const SCREEN_ROLES = window.ADM_ROLES = { nguoidung: ['root', 'admin'], nhatky: ['root'] };
@@ -32,10 +34,30 @@ function h(tag, attrs, ...kids) {
 const focusEl = el => { if (el && el.focus) el.focus(); };
 const refit = () => { if (typeof fitTable === 'function') fitTable(); };
 const bad = msg => Object.assign(new Error(msg), { vi: true });
-const CODE_MSG = { ND001: 'Không thể tự đổi vai trò hoặc khóa chính mình.', ND002: 'Không thể hạ quyền hoặc khóa root cuối cùng.', 54000: 'Quá nhiều thao tác, thử lại sau 1 phút.' };
+const CODE_MSG = { ND001: 'Không thể tự đổi vai trò hoặc khóa chính mình.', ND002: 'Không thể hạ quyền hoặc khóa root cuối cùng.', 54000: 'Quá nhiều thao tác, thử lại sau 1 phút.',
+  KP001: 'Dữ liệu vừa thay đổi, có xung đột mới. Hủy rồi mở lại để xem.', KP002: 'Thao tác này đã được khôi phục rồi.', KP003: 'Không khôi phục được vì dữ liệu hiện tại không cho phép.' };
 // The server's own rule messages are Vietnamese: show them whole. Anything else goes through viErr.
 const admErr = e => e && e.message && (e.vi || /[^\x00-\x7F]/.test(e.message)) ? e.message : e && CODE_MSG[e.code] || viErr(e);
 async function rpc(f, args) { const { data, error } = await db.rpc(f, args); if (error) throw error; return data; }
+// Like rpc, but a hung request must not lock the buttons (same limit as callFn). `late` = what to tell when nothing came back.
+async function rpcT(f, args, late) {
+  let timer;
+  const wait = new Promise(r => { timer = setTimeout(() => r('timeout'), window.ADM_FN_TIMEOUT || 30000); });
+  const call = Promise.resolve(db.rpc(f, args));
+  call.catch(() => {}); // a late failure after the timeout must not be unhandled
+  const res = await Promise.race([call, wait]);
+  clearTimeout(timer);
+  if (res === 'timeout') throw bad(late);
+  if (res.error) throw res.error;
+  return res.data;
+}
+// KP001 (the data changed while the dialog was open): list the new conflicts, which the server sends as JSON in details.
+function kpErr(e) {
+  if (e && e.code === 'KP001') {
+    try { const l = JSON.parse(e.details).map(x => x && x.mo_ta).filter(Boolean); if (l.length) return 'Có xung đột mới, chưa khôi phục gì: ' + l.join(' '); } catch { /* not JSON: the generic text */ }
+  }
+  return admErr(e);
+}
 // The Edge Function: a non-2xx answer is a FunctionsHttpError whose context is the Response, with { error: 'Vietnamese text' }.
 async function callFn(body) {
   let timer;
@@ -130,7 +152,7 @@ HOOKS.logout.push(() => {
   ungate();
   adm.email = ''; adm.done = '';
   adm.users = []; adm.usersBuilt = false; adm.reqU++;
-  Object.assign(adm.lg, { built: false, rows: [], page: 0, count: 0, req: adm.lg.req + 1 });
+  Object.assign(adm.lg, { built: false, rows: [], page: 0, count: 0, req: adm.lg.req + 1, done: new Set(), moi: new Map() });
   $('#panel-nguoidung').replaceChildren(); $('#panel-nhatky').replaceChildren(); // the next person must not see them
 });
 
@@ -340,6 +362,7 @@ function buildLog() {
   const date = (name, label) => h('div', { class: 'adm-date' }, field(label, h('input', { name, type: 'text', inputmode: 'text', placeholder: 'dd/mm/yyyy', autocomplete: 'off', 'aria-describedby': 'adm-fe-' + name })),
     h('p', { class: 'adm-fe error', id: 'adm-fe-' + name }));
   p.replaceChildren(
+    adm.role === 'root' && h('p', { class: 'muted adm-help' }, 'Chỉ root thấy và dùng được. Khôi phục từng thao tác; dữ liệu của người khác đang mở sẽ tự cập nhật.'),
     h('form', { class: 'toolbar adm-filters', novalidate: true },
       h('div', { class: 'adm-fbody', id: 'adm-fbody' }, // always shown on a wide window; on a phone a panel opened by "Bộ lọc"
         sel('email', 'Người thực hiện', [['', 'Tất cả']]),
@@ -355,9 +378,9 @@ function buildLog() {
       h('div', { class: 'pager' }, h('button', { class: 'btn', type: 'button', 'data-act': 'prev' }, 'Trang trước'),
         h('label', { class: 'pageinfo' }, 'Trang ', h('input', { class: 'pagego', type: 'number', min: '1', value: '1', 'aria-label': 'Đến trang' }), ' / ', h('span', { class: 'pages' }, '1')),
         h('button', { class: 'btn', type: 'button', 'data-act': 'next' }, 'Trang sau'))),
-    h('p', { class: 'status', role: 'status' }), h('p', { class: 'adm-ok' }),
+    h('p', { class: 'status', role: 'status' }), h('p', { class: 'adm-ok' }), h('p', { class: 'error adm-err', role: 'alert' }),
     h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Bảng nhật ký hoạt động' },
-      h('table', { class: 'grid adm-log' }, h('thead', null, h('tr', null, ['Thời gian', 'Người', 'Thao tác', 'Nguồn'].map(t => h('th', null, t)))), h('tbody'))));
+      h('table', { class: 'grid adm-log' }, h('thead', null, h('tr', null, ['Thời gian', 'Người', 'Thao tác', 'Nguồn'].map(t => h('th', null, t)), h('th', null, h('span', { class: 'sr-only' }, 'Khôi phục')))), h('tbody'))));
   const f = $('form', p), apply = () => { adm.lg.page = 0; loadLog(); };
   let t;
   f.addEventListener('submit', e => { e.preventDefault(); toggleFilters(false); apply(); });
@@ -377,7 +400,8 @@ function buildLog() {
       else if (act === 'prev') { adm.lg.page--; loadLog(); }
       else if (act === 'next') { adm.lg.page++; loadLog(); }
       else if (act === 'prune') prune();
-    } else if (tr && !(getSelection().toString())) toggleRow(tr);
+      else if (act === 'restore') restore(Number(b.dataset.aid), b);
+    } else if (tr && !b && !(getSelection().toString())) toggleRow(tr);
   };
   const go = $('.pagego', p), goPage = () => {
     const pages = Math.max(1, Math.ceil(adm.lg.count / PAGE)), n = Math.min(pages, Math.max(1, Math.round(Number(go.value)) || 1)) - 1;
@@ -444,23 +468,88 @@ async function loadLog() {
   if (!error && lg.page > 0 && !data.length) { lg.page = Math.max(0, Math.ceil((count || 0) / PAGE) - 1); return loadLog(); } // past the end (after a clean-up)
   if (error) {
     st.className = 'status error'; st.textContent = admErr(error);
-    if (!$('tbody tr', p)) $('tbody', p).replaceChildren(h('tr', null, h('td', { class: 'empty', colspan: '4' }, 'Không tải được nhật ký.')));
+    if (!$('tbody tr', p)) $('tbody', p).replaceChildren(h('tr', null, h('td', { class: 'empty', colspan: '5' }, 'Không tải được nhật ký.')));
     return;
   }
   lg.rows = data; lg.count = count || 0;
-  const filtered = f.email || f.loai || f.bang || f.tu || f.den || f.q;
+  const filtered = f.email || f.loai || f.bang || f.tu || f.den || f.q, undone = undoneFn(data);
   $('tbody', p).replaceChildren(...(data.length ? data.map((r, i) => h('tr', { class: 'adm-row', 'data-i': i },
     h('td', null, h('button', { class: 'adm-exp', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'adm-d-' + i }, vnTime(r.at))),
     h('td', { title: r.email || '' }, r.ten || r.email || ''),
     h('td', { class: 'adm-mota' }, r.mo_ta || ''),
-    h('td', null, h('span', { class: 'adm-tag adm-src adm-src-' + r.nguon }, SRC_NAME[r.nguon] || r.nguon || '')))) :
-    [h('tr', null, h('td', { class: 'empty', colspan: '4' }, filtered ? 'Không có dòng nào khớp bộ lọc.' : 'Chưa có hoạt động nào.'))]));
+    h('td', null, h('span', { class: 'adm-tag adm-src adm-src-' + r.nguon }, SRC_NAME[r.nguon] || r.nguon || '')),
+    h('td', { class: 'adm-kp' }, kpCell(r, undone)))) :
+    [h('tr', null, h('td', { class: 'empty', colspan: '5' }, filtered ? 'Không có dòng nào khớp bộ lọc.' : 'Chưa có hoạt động nào.'))]));
   st.textContent = lg.count.toLocaleString('vi-VN') + ' dòng, mới nhất ở trên.';
   const pages = Math.max(1, Math.ceil(lg.count / PAGE));
   $('.pagego', p).value = lg.page + 1; $('.pagego', p).max = pages; $('.pages', p).textContent = pages;
   $('[data-act=prev]', p).disabled = lg.page <= 0; $('[data-act=next]', p).disabled = lg.page >= pages - 1;
   refit();
 }
+// ---------- Khôi phục: undo ONE logged data operation (root only; the database checks the role again) ----------
+// Audit numbers that are undone, from the "khôi phục" entries on the loaded page (newest first: the first entry of a number is its latest)
+// plus what this session undid. An entry X is undone when its undo Y (chi_tiet.audit_moi) is not itself undone: the chain length is odd.
+// Limit: an undo entry that sits on another page is not seen here; the server still refuses (KP002) and the dialog says so.
+function undoneFn(rows) {
+  const k = new Map();
+  for (const r of rows) {
+    const c = r.loai_nguon === 'thao_tac' && r.hanh_dong === 'khoi_phuc' && r.chi_tiet, a = c && Number(c.audit_id);
+    if (a && !k.has(a)) k.set(a, Number(c.audit_moi) || 0);
+  }
+  return id => { let cur = id, n = 0; while (k.has(cur) && n < 50) { cur = k.get(cur); n++; } return n % 2 === 1 || adm.lg.done.has(id); };
+}
+function kpCell(r, undone) { // the button, the "Đã khôi phục" badge, or nothing
+  const m = /^d(\d+)$/.exec(r.id || '');
+  if (adm.role !== 'root' || !m || r.loai_nguon !== 'du_lieu' || !BANG[r.bang] || !KP_OPS.includes(r.hanh_dong)) return null;
+  const n = Number(m[1]);
+  if (undone(n)) return h('span', { class: 'adm-tag adm-undone', 'data-aid-badge': n }, 'Đã khôi phục');
+  const pxk = r.chi_tiet && typeof r.chi_tiet.so_pxk === 'string' ? ', Số PXK ' + r.chi_tiet.so_pxk : '';
+  return h('button', { class: 'btn sm', type: 'button', 'data-act': 'restore', 'data-aid': n, 'aria-label': 'Khôi phục: ' + (r.mo_ta || '') + pxk }, 'Khôi phục');
+}
+async function restore(id, btn) {
+  if (adm.role !== 'root' || !(id > 0) || adm.busy) return;
+  const err = $(L + ' .adm-err'), g = adm.gen;
+  err.textContent = '';
+  setBusy(true);
+  let d, x;
+  try { d = await rpcT('khoi_phuc_xem', { p_audit_id: id }, 'Máy chủ không trả lời sau 30 giây. Kiểm tra mạng rồi thử lại.'); } catch (e) { x = e; }
+  if (g !== adm.gen) return; // signed out meanwhile: logout already reset everything
+  setBusy(false);
+  if (x) { err.textContent = admErr(x); focusEl(btn); return; }
+  restoreDialog(id, d || {});
+}
+const KP_INTRO = { sua: 'Các giá trị dưới đây sẽ được sửa lại như trước khi bị sửa.', xoa: 'Dòng này đã bị xóa. Khôi phục sẽ thêm lại đúng dòng này, với mã cũ của nó.', them: 'Dòng này đã được thêm vào. Khôi phục sẽ xóa dòng này.' };
+function restoreDialog(id, d) {
+  const xd = Array.isArray(d.xung_dot) ? d.xung_dot : [], hard = xd.some(x => x && x.cung), soft = xd.length > 0 && !hard;
+  const val = v => v == null ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  const cols = Array.isArray(d.khac) ? d.khac : [];
+  const dl = f => h('dl', null, cols.map(k => h('div', null, h('dt', null, k), h('dd', null, f(k)))));
+  const row = d.hanh_dong === 'xoa' ? d.sau : d.truoc; // the row that will be added back / removed
+  const list = d.hanh_dong === 'sua'
+    ? h('div', { class: 'adm-kp-chg' }, h('p', { class: 'muted' }, 'Cột: hiện tại → sau khi khôi phục'), dl(k => val(d.truoc && d.truoc[k]) + ' → ' + val(d.sau && d.sau[k])))
+    : h('div', { class: 'adm-kp-chg' }, h('p', { class: 'muted' }, d.hanh_dong === 'xoa' ? 'Dòng sẽ được thêm lại:' : 'Dòng sẽ bị xóa (như hiện tại):'), dl(k => val(row && row[k])));
+  const who = ['Sổ ' + (SO[d.loai] || d.loai || '?'), BANG[d.bang] || d.bang, d.ma_stt && 'Mã STT ' + d.ma_stt, d.so_pxk && 'Số PXK ' + d.so_pxk].filter(Boolean).join(' · ');
+  const box = h('div', { class: 'adm-kp-xd', role: 'alert' }, h('p', null, hard ? 'Không khôi phục được:' : 'Điều cần biết trước khi khôi phục:'), h('ul', null, xd.map(x => h('li', null, (x && x.mo_ta) || ''))));
+  const form = dialog('Khôi phục thao tác', who, [h('p', null, KP_INTRO[d.hanh_dong] || ''), list, xd.length ? box : null,
+    soft && h('label', { class: 'chk' }, h('input', { type: 'checkbox', name: 'ep' }), 'Ghi đè dù dữ liệu đã bị sửa sau đó')].filter(Boolean), 'Khôi phục',
+  async f => {
+    const ep = !!(f.elements.ep && f.elements.ep.checked);
+    if (hard) throw bad('Không khôi phục được vì có xung đột không thể ghi đè.');
+    if (soft && !ep) throw bad('Dữ liệu đã bị sửa sau đó. Chọn ô "Ghi đè" nếu vẫn muốn khôi phục.');
+    let r;
+    try { r = await rpcT('khoi_phuc_thao_tac', { p_audit_id: id, p_ep: ep }, 'Máy chủ không trả lời sau 30 giây. Có thể thao tác đã được thực hiện: xem nhật ký trước khi thử lại.'); } catch (e) { throw bad(kpErr(e)); }
+    const lg = adm.lg; // for the badge: this session's undos (the undo of an undo frees the first entry again)
+    lg.done.add(id);
+    if (lg.moi.has(id)) lg.done.delete(lg.moi.get(id));
+    if (r && r.audit_moi) lg.moi.set(Number(r.audit_moi), id);
+    adm.done = 'Đã khôi phục';
+  }, async () => { adm.lg.page = 0; await loadLog(); say($(L), adm.done); focusEl($(L + ' .adm-exp')); });
+  const sub = $('[type=submit]', form);
+  sub.disabled = hard || soft; // nothing to confirm yet: a conflict that cannot be overridden, or an override not asked for
+  if (soft) $('[name=ep]', form).addEventListener('change', e => { sub.disabled = !e.target.checked; });
+  focusEl($('[data-close]', form)); // the safe button first
+}
+
 // chi_tiet -> [key, text] pairs. {tu, den} (an update) reads "tu → den"; nested objects get dotted keys; arrays are JSON.
 function flat(v, pre, out, depth = 0) {
   const txt = x => x == null ? '∅' : typeof x === 'object' ? JSON.stringify(x) : String(x);
@@ -476,7 +565,7 @@ function toggleRow(tr) {
   const b = $('.adm-exp', tr), open = b.getAttribute('aria-expanded') === 'true', next = tr.nextElementSibling;
   if (open) { if (next && next.classList.contains('adm-detail')) next.remove(); b.setAttribute('aria-expanded', 'false'); return; }
   const r = adm.lg.rows[tr.dataset.i], pairs = r.chi_tiet == null ? [] : flat(r.chi_tiet, '', []);
-  tr.after(h('tr', { class: 'adm-detail', id: 'adm-d-' + tr.dataset.i }, h('td', { colspan: '4' },
+  tr.after(h('tr', { class: 'adm-detail', id: 'adm-d-' + tr.dataset.i }, h('td', { colspan: '5' },
     h('p', { class: 'muted adm-meta' }, [r.email, r.hanh_dong, r.bang].filter(Boolean).join(' · ')),
     pairs.length ? h('dl', null, pairs.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))) : h('p', { class: 'muted' }, 'Không có chi tiết thêm.'))));
   b.setAttribute('aria-expanded', 'true');

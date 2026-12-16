@@ -17,9 +17,17 @@
 // ('dat_lai_mat_khau' / 'xoa': 404 "Không tìm thấy người dùng", the SQL says so before any Auth call) or like an unlisted Auth
 // account ('tao': 409). This function returns no list and no log, so nothing else can name root. The service-role helper
 // nguoi_dung_auth_id never reaches the caller: its answer only decides between those same responses.
+// 'tao' by an ADMIN is stricter (admins keep the right to add users, so adding is the one way left to probe for a root e-mail): every
+// refusal there is the same 403 + REFUSED text, each refused attempt is logged in nhat_ky as 'nguoi_dung_tao_bi_tu_choi' (root reads it),
+// and after MAX_REFUSED refused attempts in an hour the answer is 429. Needs 013b (service_role may insert / select nhat_ky).
+// NOT covered here: an admin can still call the SQL function rpc/nguoi_dung_them directly through PostgREST (accepted by the owner).
 import { createClient } from 'npm:@supabase/supabase-js@2.45'; // minor version pinned: upgrade on purpose
 
 const ROLES = ['root', 'admin', 'user'];
+// 'tao' by an admin: the one answer for every refusal (it must not tell "hidden root" from "unlisted Auth account" from "refused").
+const REFUSED = 'Không thể thêm tài khoản này. Kiểm tra lại email hoặc liên hệ quản trị cao nhất.';
+const REFUSED_ACTION = 'nguoi_dung_tao_bi_tu_choi'; // nhat_ky.hanh_dong of a refused add by an admin (013b grants service_role insert / select)
+const MAX_REFUSED = 10; // per admin per hour
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 // ALLOWED_ORIGINS = comma separated list, e.g. "https://kho.example.com,null" ("null" = the app opened from file://).
 // Not set: any origin may call, which is safe here because every request still needs a valid JWT of an
@@ -120,16 +128,39 @@ async function run(req: Request): Promise<Record<string, unknown>> {
       // in a shared Supabase project it may belong to another app. Only a known member row may be re-activated.
       // `known` is read with the CALLER's JWT, so RLS (013_root_an.sql) hides root rows from an admin: a root e-mail
       // gets exactly this 409, the same answer as any unlisted Auth account (root must stay invisible to admins).
+      // An ADMIN caller is the one who could probe "is this e-mail a hidden root?" by adding it (owner decision: admins keep the right
+      // to add users). So for an admin: every refusal of this path (unlisted Auth account, SQL refusal 42501) is ONE answer, 403 + REFUSED,
+      // the attempt is written to nhat_ky (root reads it) and an admin gets at most MAX_REFUSED refused attempts per hour.
+      const isAdmin = me.data === 'admin';
+      let who = { id: '', email: '' };
+      if (isAdmin) {
+        const u = await caller.auth.getUser(authorization.replace(/^Bearer\s+/i, ''));
+        if (u.error || !u.data.user || !u.data.user.email) fail(401, 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
+        who = { id: u.data.user.id, email: u.data.user.email.toLowerCase() };
+        const n = await admin.from('nhat_ky').select('id', { count: 'exact', head: true }).eq('email', who.email)
+          .eq('hanh_dong', REFUSED_ACTION).gte('at', new Date(Date.now() - 3600_000).toISOString());
+        if (n.error) { console.error('throttle count', n.error.code); fail(500, 'Lỗi hệ thống, thử lại sau'); }
+        if ((n.count ?? 0) >= MAX_REFUSED) fail(429, 'Thử quá nhiều lần, hãy đợi 1 giờ');
+      }
+      const refuse = async (why: string): Promise<never> => { // log first: no log row, no answer (fail closed)
+        const w = await admin.from('nhat_ky').insert({ uid: who.id, email: who.email, hanh_dong: REFUSED_ACTION, doi_tuong: email, chi_tiet: { ly_do_noi_bo: why } });
+        if (w.error) { console.error('refused log', w.error.code); fail(500, 'Lỗi hệ thống, thử lại sau'); }
+        fail(403, REFUSED);
+      };
       const id = await authId();
       if (id) {
         const known = await caller.from('app_users').select('email').eq('email', email).maybeSingle();
         if (known.error) dbFail(known.error);
         if (!known.data) {
+          if (isAdmin) await refuse('auth_chua_co_trong_danh_sach'); // also what a hidden root e-mail looks like to an admin
           fail(409, 'Email này đã có tài khoản đăng nhập từ trước nhưng chưa nằm trong danh sách người dùng của ứng dụng. Nhờ người quản trị kỹ thuật xử lý.');
         }
       }
       const added = await caller.rpc('nguoi_dung_them', { p_email: email, p_ten: ten, p_role: role }); // rules + log
-      if (added.error) dbFail(added.error);
+      if (added.error) {
+        if (isAdmin && added.error.code === '42501') await refuse('sql_khong_du_quyen'); // root row, or more than 'user' asked
+        dbFail(added.error);
+      }
       try {
         const r = id
           ? await admin.auth.admin.updateUserById(id, { password, email_confirm: true, ban_duration: 'none' })

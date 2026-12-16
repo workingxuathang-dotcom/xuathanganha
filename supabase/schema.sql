@@ -1,5 +1,11 @@
 -- Cấu kiện TP-BTP: schema for Supabase (Postgres).
--- Applied migrations are frozen; every change is a new numbered file mirrored here. (Mirrors up to 009.)
+-- Applied migrations are frozen; every change is a new numbered file mirrored here, in its FINAL form, so a fresh install
+-- equals production. Contains: base tables / views / phieu_xuat_kho, 002 (chieu_dai text), 003-004 (reports), 005 (phiếu counts skip lines without Số PXK),
+-- 006 (constraints, audit_log), 007 (version / optimistic concurrency), 008 (realtime), 009 (Số PXK placeholder),
+-- 010 (users, roles, activity log), 011 (Số PXK without gaps, phieu_nhay_so), 012 (per-month floor so_pxk_san, final cap_so_pxk),
+-- 013 (root invisible: audit_log / nhat_ky 'root read', app_users 'xem theo vai tro', v_nhat_ky root filter, nguoi_dung_* bodies),
+-- 013b (created_by constant 'hệ thống', service_role may log refused adds). The bodies of the 010 functions below are the 013b ones.
+-- NOT here: the one-off pre-flight / lock-out guards and backfills of the migrations, and the *_verify.sql files.
 -- One "loai" per original Excel file: XCT = Xuất công trình, DC = Điều chuyển, GCN = Gia công ngoài.
 -- Tables keep only the input columns of each sheet; looked-up columns (INDEX/MATCH by Mã STT in Excel)
 -- come from views that join lenh_sx.
@@ -520,16 +526,19 @@ create policy "kho update" on public.xuat_kho for update to authenticated
   using ((select private.my_role()) is not null) with check ((select private.my_role()) is not null);
 create policy "kho delete" on public.xuat_kho for delete to authenticated using ((select private.my_role()) in ('root', 'admin'));
 
--- audit_log: root / admin only (was: any signed-in user).
+-- audit_log: root only (010 had root / admin; 013 narrowed it: only root reads the log).
 drop policy if exists "authenticated read" on public.audit_log;
 drop policy if exists "root admin read" on public.audit_log;
-create policy "root admin read" on public.audit_log for select to authenticated
-  using ((select private.my_role()) in ('root', 'admin'));
+drop policy if exists "root read" on public.audit_log;
+create policy "root read" on public.audit_log for select to authenticated
+  using ((select private.my_role()) = 'root');
 
--- app_users: a member sees own row, root / admin see all. No insert / update / delete policy (and no grant).
+-- app_users (013): root sees all, admin sees all but root (and itself), a member sees own row. No insert / update / delete policy (and no grant).
 drop policy if exists "xem ban than hoac admin xem tat ca" on public.app_users;
-create policy "xem ban than hoac admin xem tat ca" on public.app_users for select to authenticated
-  using ((select private.my_role()) in ('root', 'admin')
+drop policy if exists "xem theo vai tro" on public.app_users;
+create policy "xem theo vai tro" on public.app_users for select to authenticated
+  using ((select private.my_role()) = 'root'
+         or ((select private.my_role()) = 'admin' and role <> 'root')
          or (email = (select private.my_email()) and (select private.my_role()) is not null));
 
 -- 4. Operations log + helpers.
@@ -547,10 +556,12 @@ create index if not exists nhat_ky_at_idx on public.nhat_ky (at);
 create index if not exists nhat_ky_email_at_idx on public.nhat_ky (email, at);
 alter table public.nhat_ky enable row level security;
 drop policy if exists "root admin read" on public.nhat_ky;
-create policy "root admin read" on public.nhat_ky for select to authenticated
-  using ((select private.my_role()) in ('root', 'admin'));
+drop policy if exists "root read" on public.nhat_ky;
+create policy "root read" on public.nhat_ky for select to authenticated
+  using ((select private.my_role()) = 'root'); -- 013: root only
 revoke all on public.nhat_ky from anon, authenticated, public;
 grant select on public.nhat_ky to authenticated;
+grant select, insert on public.nhat_ky to service_role; -- 013b: the Edge Function logs refused adds by an admin
 
 -- Text from a client or a form: control characters removed, trimmed, cut to p_n characters.
 create or replace function private.sach(p text, p_n int)
@@ -631,11 +642,14 @@ $$;
 create or replace function public.nguoi_dung_ds()
 returns setof public.app_users
 language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_me text := private.my_role();
 begin
-  if private.my_role() is null or private.my_role() not in ('root', 'admin') then
+  if v_me is null or v_me not in ('root', 'admin') then
     raise exception 'Không đủ quyền' using errcode = '42501';
   end if;
   return query select * from public.app_users u
+    where v_me = 'root' or u.role <> 'root' -- nobody but root gets a root row, so no root is in any list or count
     order by case u.role when 'root' then 0 when 'admin' then 1 else 2 end, u.email;
 end;
 $$;
@@ -668,6 +682,10 @@ begin
   select * into v_old from public.app_users u where u.email = v_email for update;
   v_co := found;
   if v_co then
+    -- a root row is root's business only: the refusal is the generic one (never "đã tồn tại", which would confirm it)
+    if v_me <> 'root' and v_old.role = 'root' then
+      raise exception 'Không đủ quyền' using errcode = '42501';
+    end if;
     if v_old.active then
       raise exception 'Người dùng đã tồn tại' using errcode = '23505';
     end if;
@@ -679,8 +697,11 @@ begin
     where u.email = v_email returning * into v_new;
   else
     insert into public.app_users (email, ten, role, created_by)
-    values (v_email, nullif(private.sach(p_ten, 100), ''), p_role, private.my_email())
+    values (v_email, nullif(private.sach(p_ten, 100), ''), p_role, case when v_me = 'root' then 'hệ thống' else private.my_email() end)
     returning * into v_new;
+  end if;
+  if v_new.role = 'root' then -- a new root must not stay named as somebody's creator
+    update public.app_users u set created_by = 'hệ thống' where u.created_by = v_email;
   end if;
 
   perform private.nd_ghi('nguoi_dung_tao', v_email,
@@ -705,7 +726,8 @@ begin
   if v_me is null or v_me not in ('root', 'admin') then
     raise exception 'Không đủ quyền' using errcode = '42501';
   end if;
-  select * into v_old from public.app_users u where u.email = v_email for update;
+  -- for a caller who is not root a root row does not exist: same P0002 and message as an unknown e-mail
+  select * into v_old from public.app_users u where u.email = v_email and (v_me = 'root' or u.role <> 'root') for update;
   if not found then
     raise exception 'Không tìm thấy người dùng' using errcode = 'P0002';
   end if;
@@ -729,6 +751,9 @@ begin
   update public.app_users u
   set ten = coalesce(nullif(private.sach(p_ten, 100), ''), u.ten), role = v_role, active = v_active
   where u.email = v_email returning * into v_new;
+  if v_new.role = 'root' then -- somebody made root must not stay named as a creator
+    update public.app_users u set created_by = 'hệ thống' where u.created_by = v_email;
+  end if;
 
   perform private.nd_ghi('nguoi_dung_doi', v_email, jsonb_build_object('cu', to_jsonb(v_old), 'moi', to_jsonb(v_new)));
   return v_new;
@@ -748,7 +773,7 @@ begin
   if v_me is null or v_me not in ('root', 'admin') then
     raise exception 'Không đủ quyền' using errcode = '42501';
   end if;
-  select * into v_old from public.app_users u where u.email = v_email;
+  select * into v_old from public.app_users u where u.email = v_email and (v_me = 'root' or u.role <> 'root'); -- root hidden, as above
   if not found then
     raise exception 'Không tìm thấy người dùng' using errcode = 'P0002';
   end if;
@@ -817,7 +842,7 @@ begin
 end;
 $$;
 
--- Not callable by anon / public; the first six by authenticated (the checks are inside), the last by service_role only.
+-- Not callable by anon / public; the first seven by authenticated (the checks are inside), the last by service_role only.
 revoke execute on function public.vai_tro_cua_toi(), public.nguoi_dung_ds(), public.nguoi_dung_them(text, text, text),
   public.nguoi_dung_doi(text, text, text, boolean), public.nguoi_dung_dat_lai_mk(text),
   public.ghi_nhat_ky(text, text, jsonb), public.nhat_ky_don(int), public.nguoi_dung_auth_id(text)
@@ -900,12 +925,120 @@ select 'd' || a.id as id, a.at, lower(a.email) as email, u.ten, 'du_lieu'::text 
        a.nguon
 from public.audit_log a
 left join public.app_users u on u.email = lower(a.email)
+where (select private.my_role()) = 'root'
 union all
 select 't' || n.id, n.at, n.email, coalesce(u.ten, n.ten), 'thao_tac',
        n.hanh_dong, null::text, null::bigint,
        private.mo_ta_thao_tac(n.hanh_dong, n.doi_tuong, n.chi_tiet),
        n.chi_tiet, 'app'
 from public.nhat_ky n
-left join public.app_users u on u.email = n.email;
+left join public.app_users u on u.email = n.email
+where (select private.my_role()) = 'root';
 revoke all on public.v_nhat_ky from anon, public;
 grant select on public.v_nhat_ky to authenticated;
+
+-- ===== Số PXK without gaps and with a per-month floor (011 + 012, final) — mirrors 011_so_pxk_lap_day.sql, 012_so_pxk_san.sql =====
+-- so_pxk_dem (009) is no longer used by the trigger; it stays (read-only, harmless). The seed of the floors of 012 is kept: on a
+-- fresh install it adds nothing, on an install with imported xuat_kho rows it floors each month at its highest AHyy/mm number.
+create table if not exists public.so_pxk_san (
+  ky  text primary key,   -- 'YY/MM', month in Asia/Ho_Chi_Minh
+  san int  not null check (san >= 0)  -- floor: new numbers of that month are > san
+);
+alter table public.so_pxk_san enable row level security;
+drop policy if exists "authenticated read" on public.so_pxk_san;
+create policy "authenticated read" on public.so_pxk_san for select to authenticated
+  using ((select coalesce((auth.jwt()->>'is_anonymous')::boolean, false)) = false);
+revoke all on public.so_pxk_san from anon, authenticated, public;
+grant select on public.so_pxk_san to authenticated;
+
+insert into public.so_pxk_san (ky, san)
+select p.m[1], max(p.m[2]::int)
+from (select regexp_match(x.so_pxk, '^AH(\d{2}/\d{2})-(\d{1,9})$') as m from public.xuat_kho x) p
+where p.m is not null and p.m[2]::int >= 1
+group by p.m[1]
+on conflict (ky) do nothing;
+
+create or replace function private.cap_so_pxk()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_key  text := 'kho.pxk.h' || md5(new.so_pxk);
+  v_so   text;
+  v_ky   text;
+  v_ukey text;
+  v_u    text;
+  v_f    int;
+  v_n    int;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('kho.pxk', 0)); -- waits for an in-flight duplicate / other issuer
+  -- a retried upsert of a stored line keeps its number
+  select x.so_pxk into v_so from public.xuat_kho x where x.client_id = new.client_id;
+  -- another line of the same phiếu already got one in this transaction
+  if v_so is null then
+    v_so := nullif(current_setting(v_key, true), '');
+  end if;
+  if v_so is null then
+    v_ky   := to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YY/MM');
+    v_ukey := 'kho.pxk.u' || replace(v_ky, '/', '_');           -- numbers issued so far in this transaction
+    v_u    := coalesce(current_setting(v_ukey, true), '');
+    -- first issue in a month without a floor row: floor 0, remembered so a later re-run of 012 cannot add a floor
+    insert into public.so_pxk_san (ky, san) values (v_ky, 0) on conflict (ky) do nothing;
+    select s.san into v_f from public.so_pxk_san s where s.ky = v_ky;
+    -- smallest unused number above the floor: candidates are floor+1 and (every used number above the floor + 1)
+    with used as (
+      select (regexp_match(x.so_pxk, '^AH\d{2}/\d{2}-(\d{1,9})$'))[1]::int as s
+      from public.xuat_kho x
+      where x.so_pxk like ('AH' || v_ky || '-%')
+      union
+      select t::int from unnest(string_to_array(nullif(v_u, ''), ',')) as t
+    ), u as (select s from used where s >= 1)
+    select min(c.n) into v_n
+    from (select v_f + 1 as n union select s + 1 from u where s > v_f) c
+    where c.n > v_f and not exists (select 1 from u where u.s = c.n);
+    v_so := 'AH' || v_ky || '-' || lpad(v_n::text, greatest(3, length(v_n::text)), '0');
+    perform set_config(v_ukey, case when v_u = '' then v_n::text else v_u || ',' || v_n end, true);
+  end if;
+  perform set_config(v_key, v_so, true); -- transaction-local; rolled back with a failed savepoint
+  new.so_pxk := v_so;
+  return new;
+end;
+$$;
+revoke execute on function private.cap_so_pxk() from public, anon, authenticated;
+-- the trigger cap_so_pxk (009) already points at this function name: nothing else to change.
+
+-- Gap RANGES per month, only above the month's floor (p_ky 'YY/MM', null = all months). Legacy holes below the floor
+-- are not reported. A month with no floor row counts from 0. security invoker (RLS applies, so_pxk_san is readable
+-- by authenticated) + private.my_role() check; authenticated only.
+create or replace function public.phieu_nhay_so(p_ky text default null)
+returns table (ky text, tu_so int, den_so int, so_thieu int, mo_ta text)
+language plpgsql stable security invoker set search_path = '' as $$
+begin
+  if private.my_role() is null then
+    raise exception 'Không đủ quyền' using errcode = '42501';
+  end if;
+  return query
+  with p as (
+    select regexp_match(x.so_pxk, '^AH(\d{2}/\d{2})-(\d{1,9})$') as m from public.xuat_kho x
+  ), n as (
+    select distinct p.m[1] as k, p.m[2]::int as s
+    from p
+    where p.m is not null and p.m[2]::int >= 1 and (p_ky is null or p.m[1] = p_ky)
+  ), f as (
+    select n.k, n.s, coalesce(sf.san, 0) as fl
+    from n left join public.so_pxk_san sf on sf.ky = n.k
+  ), a as (
+    select f.k, f.s, f.fl from f where f.s > f.fl            -- numbers above the floor only
+  ), g as (
+    select a.k, a.s, coalesce(lag(a.s) over (partition by a.k order by a.s), a.fl) as truoc from a
+  )
+  select g.k, g.truoc + 1, g.s - 1, g.s - g.truoc - 1,
+         'AH' || g.k || '-' || lpad((g.truoc + 1)::text, greatest(3, length((g.truoc + 1)::text)), '0')
+         || case when g.s - g.truoc - 1 > 1
+                 then ' .. AH' || g.k || '-' || lpad((g.s - 1)::text, greatest(3, length((g.s - 1)::text)), '0') else '' end
+  from g
+  where g.s - g.truoc > 1
+  order by g.k, g.truoc;
+end;
+$$;
+revoke execute on function public.phieu_nhay_so(text) from public, anon;
+grant execute on function public.phieu_nhay_so(text) to authenticated;

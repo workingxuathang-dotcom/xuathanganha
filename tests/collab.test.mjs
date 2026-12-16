@@ -489,8 +489,9 @@ ok('the app works while realtime is down: Sửa opens, list loads', await ev(`do
 await ev(`document.getElementById('dlg').close()`);
 
 // ----- root is invisible to everybody else -----
-// Root never tracks presence and sends its locks / codes with an empty e-mail under its throw-away session id. A receiver therefore sees a
-// holder that is in nobody's presence list and has no name: it protects the data ("đang được người khác giữ") but is never listed or counted.
+// Root sends NO message at all (no presence, no lock / plock / res / focus / afocus / cells / act): the others never see a holder without a name.
+// The receiving side below still tolerates a holder with no name, because a root page loaded BEFORE this rule is still announcing one with an
+// empty e-mail until it is reloaded. It protects the data ("đang được người khác giữ") but is never listed or counted.
 const NEUTRAL = await ev(`CX_ANON`);
 const anonBadge = () => ev(`(b=>b&&b.textContent)(document.querySelector('#panel-lsx tr[data-id="12"] .cx-badge'))`);
 await ev(`rt.peers({});document.getElementById('cx-live').textContent='';rt.bcast('lock',{id:'hid1',email:'',tab:'lsx',rid:12,on:true,left:300})`);
@@ -525,21 +526,28 @@ await ev(`document.getElementById('dlg').close()`); await sleep(60);
 await ev(`showTab('xk')`); await waitFor(`document.querySelector('#panel-xk tr[data-id="12"]')`); await idle();
 await ev(`document.querySelector('#panel-xk tr[data-id="12"] [data-act=edit]').click()`); await sleep(150);
 const rootWire = await ev(`JSON.stringify([rt.tracked,rt.sent])`);
-ok('root sends nothing that names it: its e-mail, "root" or a role are in no track and no broadcast', !/root/i.test(rootWire) && !rootWire.includes('"role"') && rootWire.length > 200, rootWire.slice(0, 300));
-ok('...no focus, afocus, cells or act is sent (so no outline, name flag, ghost row or "đang nhập" row for the others; its typed text stays here)', await ev(`!rt.sent.some(x=>['focus','afocus','cells','act'].includes(x.msg.event))`));
-ok('...its Sửa lock, phiếu hold and automatic code still go out, each with an empty e-mail', await ev(`['lock','plock','res'].every(e=>rt.sent.some(x=>x.msg.event===e&&x.msg.payload.email===''&&x.msg.payload.id===collab.id))`), await ev(`JSON.stringify(rt.sent.map(x=>x.msg.event))`));
-ok('cxOut: root\'s lock keeps everything but the e-mail, root\'s focus / afocus / cells / act are dropped', await ev(`(()=>{const p={id:'i',email:'root@x.vn',tab:'lsx',rid:1,on:true};const o=cxOut('lock',p);return JSON.stringify(o)===JSON.stringify({...p,email:''})&&p.email==='root@x.vn'&&['focus','afocus','cells','act'].every(e=>cxOut(e,{id:'i',email:'root@x.vn'})===null)})()`));
-ok('cxOut: a payload that would still carry the e-mail anywhere is dropped, not sent', await ev(`cxOut('lock',{id:'i',email:'',tab:'lsx',rid:'root@x.vn'})===null`));
+// root did: a Sửa on a Lệnh SX row, a Sửa on a phiếu (holds its Số PXK), an add row with typed text, selections.
+ok('root sends nothing at all: no broadcast and no presence track (so no holder, with or without a name, appears for the others)', await ev(`rt.sent.length===0&&rt.tracked.length===0`), rootWire.slice(0, 300));
+ok('...the root client really did hold things itself (own Sửa lock and phiếu), they just were not announced', await ev(`!!collab.mine&&collab.pmine.size>0&&collab.lch!=null`));
+ok('cxOut: root\'s lock / plock / res / focus / afocus / cells / act are all dropped (and any unknown event: deny by default)', await ev(`['lock','plock','res','focus','afocus','cells','act','whatever'].every(e=>cxOut(e,{id:'i',email:'',tab:'lsx',rid:1,on:true})===null)`));
+// the others used to give way to root's code, now root never announces one: root renumbers itself on a clash
+await ev(`document.getElementById('dlg').close();showTab('lsx');document.querySelectorAll('tr.addrow').forEach(dropRow);state.lists.lsx.nextNum=null;addRow('lsx')`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+const rootCode = await ev(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`);
+await ev(`rt.sent.length=0;rt.bcast('res',{id:'pZ',email:'zed@x.vn',loai:state.loai,codes:[${JSON.stringify(rootCode)}]})`);
+await waitFor(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value!==${JSON.stringify(rootCode)}`);
+ok('root: the others cannot see root\'s automatic code, so on a clash root gives way (even against a later-sorting e-mail) and still announces nothing', (await ev(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`)) !== rootCode && await ev(`rt.sent.length===0`));
+await ev(`rt.bcast('res',{id:'pZ',email:'zed@x.vn',loai:state.loai,codes:[]});document.querySelectorAll('tr.addrow').forEach(dropRow)`);
 // root sees everyone, as before
 await ev(`showTab('lsx');rt.peers({p1:${JSON.stringify(peer({ email: 'binh@x.vn' }))},p2:${JSON.stringify(peer({ email: 'chi@x.vn' }))}});rt.bcast('focus',{id:'p1',tab:'lsx',loai:'GCN',rid:12,c:3,rid2:12,c2:3});rt.bcast('lock',{id:'p2',email:'chi@x.vn',tab:'lsx',rid:13,on:true,left:300})`);
 ok('root sees the others by name: avatars, "Đang trực tuyến (3)", the outline flag, the holder of a row', (await strip()).length === 3 && (await ev(`document.querySelector('#cx-online .cx-ol-t').textContent`)) === 'Đang trực tuyến (3)'
   && (await ev(`[...document.querySelectorAll('#cx-online .cx-ol-name')].map(e=>e.textContent).join()`)) === 'binh,chi' && (await ev(`document.querySelector('#panel-lsx .cx-flag').textContent`)) === 'binh'
   && (await ev(`document.querySelector('#panel-lsx tr[data-id="13"] .cx-badge').textContent`)) === 'đang được chi giữ');
 await ev(`rt.peers({})`);
-// logging out lets go of what root holds, still without its name (the dialog of the phiếu is open)
+// logging out: root says nothing then either
 await ev(`rt.sent.length=0;runHooks('logout')`);
 const offWire = await ev(`JSON.stringify(rt.sent)`);
-ok('root logs out: its Sửa / phiếu holds and codes are released for the others, again with no e-mail', !/root/i.test(offWire) && await ev(`rt.sent.some(x=>x.msg.event==='plock'&&x.msg.payload.on===false&&x.msg.payload.email==='')&&rt.sent.some(x=>x.msg.event==='lock'&&x.msg.payload.on===false&&x.msg.payload.email==='')`), offWire);
+ok('root logs out: nothing is sent (it never announced anything, so there is nothing to release)', offWire === '[]', offWire);
 // a plain admin again: unchanged behaviour, its name goes out
 await ev(`document.querySelectorAll('tr.addrow').forEach(dropRow);window.role='admin';rt.sent.length=0;rt.tracked.length=0;runHooks('login',me)`);
 await idle(); await ev(`rt.up()`); await sleep(100);

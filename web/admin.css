@@ -60,6 +60,20 @@ tr.adm-locked td .adm-off { color: #8f1d16; }
 .adm-src-app { background: #fff; color: #3b4651; border-color: #7d8995; }
 .adm-src-import { background: #fdf0d5; color: #7a4a00; border-color: #7a4a00; }
 .adm-src-sql { background: #efe6f8; color: #5b2a86; border-color: #5b2a86; }
+.adm-src-khoi_phuc { background: #e0f1f1; color: #0b5656; border-color: #0b5656; }
+
+/* Khôi phục (undo one operation) */
+.adm-help { margin: 0 0 .5rem; font-size: .9375rem; }
+.adm-log td.adm-kp { white-space: nowrap; }
+.adm-undone { background: #e4f3e8; color: #14602e; border-color: #14602e; }
+.adm-kp-chg dl { display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: .15rem 1rem; margin: 0; }
+.adm-kp-chg dl > div { display: contents; }
+.adm-kp-chg dt { font-family: Consolas, "Courier New", monospace; font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.adm-kp-chg dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.adm-kp-chg p { margin: 0 0 .3rem; }
+.adm-kp-xd { padding: .5rem .75rem; background: #fdecea; color: #7a1710; border: 2px solid var(--danger); border-left-width: 6px; border-radius: 4px; overflow-wrap: anywhere; }
+.adm-kp-xd p { margin: 0 0 .25rem; font-weight: 700; }
+.adm-kp-xd ul { margin: 0; padding-left: 1.2rem; }
 
 @media (max-width: 640px) {
   .adm-acts { max-width: 9rem; }

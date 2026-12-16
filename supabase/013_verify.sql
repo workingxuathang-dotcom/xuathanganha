@@ -5,6 +5,10 @@
 -- app_users (a root, an admin, two users) that are rolled back. Other real root accounts are left alone: when a check needs
 -- "the only active root" they are locked INSIDE the transaction (rolled back).
 -- Result: "Success. No rows returned" = every check passed (PASS lines are RAISE NOTICEs). A failed check stops with "FAIL ...".
+-- Side effect that a rollback does NOT undo: identity sequences advance (a few ids of nhat_ky / audit_log are skipped). Harmless.
+-- The retention function nhat_ky_don is deliberately NOT run as root here (it deletes real log rows older than the cutoff, and a
+-- commit by the editor mid-run would keep that). Only the admin refusal (3h) calls it, and it must fail before deleting anything.
+-- Run it BEFORE 013b_created_by.sql: check 4 asserts created_by NULL for root-made users, which 013b changes on purpose.
 begin;
 
 -- Helpers (rolled back with everything).
@@ -201,8 +205,7 @@ begin
   perform public.t013_expect($q$select public.nguoi_dung_doi('rootb-013@example.invalid', null, 'user', null)$q$, 'ND002', '4d last root demoted');
   perform public.t013_expect($q$select public.nguoi_dung_doi('rootb-013@example.invalid', null, null, false)$q$, 'ND002', '4e last root locked');
   perform public.t013_expect($q$select public.nguoi_dung_doi('nobody-013@example.invalid', null, 'user', null)$q$, 'P0002', '4f unknown user, as root');
-  perform public.nhat_ky_don(12); -- root only
-  raise notice 'PASS 4c: the last-root protection and the retention run work as before';
+  raise notice 'PASS 4c: the last-root protection works as before';
 end $$;
 
 -- 5. Not listed / inactive / anonymous: nothing, as in 010.

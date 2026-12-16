@@ -9,9 +9,11 @@
 // carries a value. Everything received is untrusted: shape and ranges checked here, shown with textContent only.
 // Without realtime (file://, offline, a failing channel) none of this runs and the app works as before.
 // ROOT IS INVISIBLE to everybody else (the owner's rule). Every message leaves through cxOut(): until admin.js has told us the role nothing
-// leaves at all; root never tracks presence (so it is never listed or counted), sends no focus / afocus / cells / act (no outline, name flag,
-// ghost row or "đang nhập" row) and puts an empty e-mail in the rest (locks, phiếu holds, codes still protect the data; the others see
-// them as "người khác", in a neutral colour, never announced). Root's own screen still shows everyone, by name. The role is never sent.
+// leaves at all; root never tracks presence (so it is never listed or counted) and sends NO broadcast at all (no outline, name flag, ghost row,
+// "đang nhập" row, and no lock / phiếu hold / code reservation either, not even without a name: the others never see an unnamed holder).
+// Concurrent edits with root stay safe through the version column check and the database error codes. Root's own screen still shows everyone,
+// by name, and root gives way on a clash of automatic codes. The role is never sent. (A root page loaded before this rule may still send
+// unnamed holds until it is reloaded: the receiving code keeps handling those.)
 
 const collab = {
   role: null,         // from admin.js (HOOKS.role); null = not known yet
@@ -74,19 +76,13 @@ const CX_ANON = '#4b5563'; // a holder with no name: neutral grey, white text on
 const cxColor = email => email ? collabColor(email) : CX_ANON;
 
 // ---------- what may leave this client ----------
-// The ONE gate for every broadcast. Returns the payload to send, or null (send nothing). Non-root: as is. Root: no focus / afocus / cells /
-// act at all, an empty e-mail in the others, and anything that still contains root's e-mail is refused rather than sent.
-const CX_MUTE = new Set(['focus', 'afocus', 'cells', 'act']);
+// The ONE gate for every broadcast. Returns the payload to send, or null (send nothing). Non-root: as is. Root: nothing at all (focus, afocus,
+// cells, act, lock, plock, res and any event added later), so no holder with or without a name ever shows for the others. The data stays
+// protected by the version check and the database error codes. Root's own clash on an automatic code is settled in cxResolve (root yields).
 function cxOut(event, p) {
   if (!collab.role) return null; // who we are is not known yet: it could be root
-  if (collab.role !== 'root') return p;
-  if (CX_MUTE.has(event)) return null;
-  const q = { ...p };
-  if ('email' in q) q.email = '';
-  return collab.email && JSON.stringify(q).toLowerCase().includes(collab.email.toLowerCase()) ? null : q;
+  return collab.role === 'root' ? null : p;
 }
-// The name the others compare with when two clients got the same automatic code: root is '' (it sorts first, so root keeps its code).
-const cxPub = () => collab.role === 'root' ? '' : collab.email;
 
 // ---------- my state (what presence carries) ----------
 function collabState() {
@@ -220,14 +216,15 @@ function collabReserve() {
 }
 function cxResolve() {
   if (!collab.on || typeof addRows !== 'function') return;
-  const mine = cxPub() + '\n' + collab.id;
+  const mine = collab.email + '\n' + collab.id;
   for (const tr of addRows('lsx')) {
     const code = normStt(($('[name=ma_stt]', tr) || {}).value);
     let other = null, give = false;
     for (const [peer, r] of collab.res) {
       if (!code || r.loai !== state.loai || !r.codes.has(code)) continue;
       other = r;
-      if (tr.dataset.seeded === code && mine > r.email + '\n' + peer) give = true;
+      // root announces nothing, so the others cannot give way to it: root always does
+      if (tr.dataset.seeded === code && (collab.role === 'root' || mine > r.email + '\n' + peer)) give = true;
     }
     if (give) { reseedRow(tr); continue; }
     let w = $('.cx-clash', tr);
@@ -265,7 +262,7 @@ function cxSync() {
       }
     }
   }
-  // its owner left (a holder with no name is root and was never in presence: it ends by its own message or by the clock)
+  // its owner left (a holder with no name is an OLD root page and was never in presence: it ends by its own message or by the clock)
   for (const [k, l] of collab.locks) if (!l.anon && !next.has(l.peer)) collab.locks.delete(k);
   for (const [k, l] of collab.plocks) if (!l.anon && !next.has(l.peer)) collab.plocks.delete(k);
   for (const [k, a] of collab.acts) if (!next.has(a.peer)) collab.acts.delete(k);

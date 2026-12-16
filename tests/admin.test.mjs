@@ -25,7 +25,7 @@ function fakeInPage() {
   LOGS[0].ten = '<b id=boldname>Tên</b>';
   LOGS[0].chi_tiet = { doi_tuong: '<img src=x onerror="window.__xss=3">', cu: { role: 'user', active: true }, moi: { role: 'admin', active: true }, ds: [1, 2] };
   LOGS[1].chi_tiet = null;
-  window.rpcs = []; window.fnCalls = []; window.events = []; window.signOuts = []; window.logQ = [];
+  window.KPDONE = []; window.rpcs = []; window.fnCalls = []; window.events = []; window.signOuts = []; window.logQ = [];
   Object.assign(cfg, { role: 'root', logs: 'normal' });
 
   window.handle = q => {
@@ -41,6 +41,14 @@ function fakeInPage() {
         return { data: clone(u), error: null };
       }
       if (f === 'ghi_nhat_ky') return cfg.ghiErr ? { data: null, error: cfg.ghiErr } : { data: null, error: null };
+      if (f === 'khoi_phuc_xem') return cfg.xemErr ? { data: null, error: cfg.xemErr } : { data: clone(cfg.xem), error: null };
+      if (f === 'khoi_phuc_thao_tac') {
+        if (cfg.kpErr) return { data: null, error: cfg.kpErr };
+        KPDONE.push(clone(a));
+        LOGS.unshift({ id: 't' + (3000 + KPDONE.length), at: '2026-12-14T03:00:00.000Z', email: 'bao@x.vn', ten: 'Bảo', loai_nguon: 'thao_tac', hanh_dong: 'khoi_phuc', bang: null, row_id: null,
+          mo_ta: 'Khôi phục sửa Lệnh SX T0123', chi_tiet: { audit_id: a.p_audit_id, audit_moi: 5000 + KPDONE.length, hanh_dong: 'sua', ep: a.p_ep }, nguon: 'app' });
+        return { data: { ok: true, audit_id: a.p_audit_id, audit_moi: 5000 + KPDONE.length }, error: null };
+      }
       if (f === 'nhat_ky_don') return cfg.donErr ? { data: null, error: cfg.donErr } : { data: { giu_thang: a.p_giu_thang, cutoff: '2026-06-14', nhat_ky: 7, audit_log: 40 }, error: null };
       return { data: null, error: { message: 'unknown rpc ' + f } };
     }
@@ -582,6 +590,162 @@ await ev(`cfg.doiErr=null`);
 await click(`${U} tr[data-email="ann@x.vn"] [data-act=lock]`); await idle(); await sleep(60);
 ok('success: toast is the live region; .adm-ok text is not role=status (no double announcement)', (await text(`${U} .adm-ok`)).length > 3 && (await ev(`document.getElementById('toast').getAttribute('aria-live')`)) === 'polite' && (await ev(`document.querySelector('${U} .adm-ok').getAttribute('role')`)) == null);
 await logout();
+
+// ===== G. Khôi phục: undo ONE logged operation (root only) =====
+const AT = '2026-12-14T02:00:00.000Z';
+const dRow = (n, bang, op, ct, mo, extra = {}) => ({ id: 'd' + n, at: AT, email: 'zed@x.vn', ten: null, loai_nguon: 'du_lieu', hanh_dong: op, bang, row_id: 100 + n, mo_ta: mo, chi_tiet: ct, nguon: 'app', ...extra });
+const tRow = (n, act, ct, mo, extra = {}) => ({ id: 't' + n, at: AT, email: 'bao@x.vn', ten: 'Bảo', loai_nguon: 'thao_tac', hanh_dong: act, bang: null, row_id: null, mo_ta: mo, chi_tiet: ct, nguon: 'app', ...extra });
+const KP_LOGS = [
+  tRow(2004, 'khoi_phuc', { audit_id: 1021, audit_moi: 1022, hanh_dong: 'sua', ep: false }, 'Khôi phục sửa Lệnh SX T0900'),
+  tRow(2003, 'khoi_phuc', { audit_id: 1020, audit_moi: 1021, hanh_dong: 'sua', ep: false }, 'Khôi phục sửa Lệnh SX T0900'),
+  dRow(1022, 'lenh_sx', 'UPDATE', { so_luong: { tu: 7, den: 5 } }, 'Sửa Lệnh SX T0900 (sổ GCN): so_luong 7 → 5', { nguon: 'khoi_phuc' }),
+  dRow(1021, 'lenh_sx', 'UPDATE', { so_luong: { tu: 5, den: 7 } }, 'Sửa Lệnh SX T0900 (sổ GCN): so_luong 5 → 7', { nguon: 'khoi_phuc' }),
+  dRow(1020, 'lenh_sx', 'UPDATE', { so_luong: { tu: 5, den: 7 } }, 'Sửa Lệnh SX T0900 (sổ GCN): so_luong 5 → 7'),
+  tRow(2001, 'khoi_phuc', { audit_id: 1002, audit_moi: 1010, hanh_dong: 'sua', ep: false }, 'Khôi phục sửa Lệnh SX T0800'),
+  dRow(1010, 'lenh_sx', 'UPDATE', { ghi_chu: { tu: 'b', den: 'a' } }, 'Sửa Lệnh SX T0800 (sổ DC): ghi_chu b → a', { nguon: 'khoi_phuc' }),
+  dRow(1005, 'xuat_kho', 'DELETE', { ma_stt: 'T0123', loai: 'XCT', so_pxk: 'AH26/12-005', so_luong: 4 }, 'Xóa dòng Xuất kho T0123 (sổ XCT)'),
+  dRow(1004, 'ban_giao', 'INSERT', { ma_stt: 'T0124', loai: 'DC' }, 'Thêm dòng Bàn giao T0124 (sổ DC)'),
+  dRow(1003, 'lenh_sx', 'UPDATE', { so_luong: { tu: 12, den: 10 } }, 'Sửa Lệnh SX T0123 (sổ GCN): so_luong 12 → 10'),
+  dRow(1002, 'lenh_sx', 'UPDATE', { ghi_chu: { tu: 'a', den: 'b' } }, 'Sửa Lệnh SX T0800 (sổ DC): ghi_chu a → b'),
+  tRow(2000, 'in_phieu', { loai: 'GCN' }, 'In phiếu AH26/12-001'),
+  dRow(1001, 'app_users', 'UPDATE', { x: 1 }, 'Sửa app_users 1'),
+  dRow(1000, 'lenh_sx', 'MERGE', { x: 1 }, 'Thao tác lạ'),
+];
+const XSS = '<img src=x onerror="window.__xss=7">';
+const FX = {
+  sua: { audit_id: 1003, hanh_dong: 'sua', bang: 'lenh_sx', loai: 'GCN', ma_stt: 'T0123', so_pxk: null, row_id: 103, truoc: { so_luong: 10, ghi_chu: XSS }, sau: { so_luong: 12, ghi_chu: null }, khac: ['so_luong', 'ghi_chu'], xung_dot: [] },
+  xoa: { audit_id: 1005, hanh_dong: 'xoa', bang: 'xuat_kho', loai: 'XCT', ma_stt: 'T0123', so_pxk: 'AH26/12-005', row_id: 105, truoc: null, sau: { ma_stt: 'T0123', so_pxk: 'AH26/12-005', so_luong: 4, ghi_chu: XSS }, khac: ['ma_stt', 'so_pxk', 'so_luong', 'ghi_chu'], xung_dot: [] },
+  them: { audit_id: 1004, hanh_dong: 'them', bang: 'ban_giao', loai: 'DC', ma_stt: 'T0124', so_pxk: null, row_id: 104, truoc: { ma_stt: 'T0124', nguoi_giao: 'An' }, sau: null, khac: ['ma_stt', 'nguoi_giao'], xung_dot: [] },
+};
+const SOFT = { ma: 'SUA_SAU', cung: false, mo_ta: 'Dữ liệu đã bị sửa lại sau thao tác này (cột: so_luong). ' + XSS };
+const HARD = { ma: 'KHOA_TRUNG', cung: true, mo_ta: 'Mã STT T0123 (sổ GCN) đã được dùng lại ở một dòng khác.' };
+const kpBtn = id => `${L} [data-act=restore][data-aid="${id}"]`;
+const dlgText = () => ev(`document.getElementById('dlg').textContent.replace(/\\s+/g,' ').trim()`);
+const openKp = async (id, xem) => { await ev(`cfg.xem=${J(xem)};cfg.xemErr=null;cfg.kpErr=null;KPDONE.length=0;rpcs.length=0`); await click(kpBtn(id)); await idle(); await sleep(60); await idle(); };
+const closeDlg = async () => { if (await dlgOpen()) { await click(`${D} [data-close]`); await idle(); } };
+
+await ev(`reset();window.LOGS0=LOGS;window.LOGS=${J(KP_LOGS)}`); await login('root'); await tab('nhatky');
+ok('Khôi phục: help line at the top of the screen, in the words of the request', (await text(`${L} .adm-help`)) === 'Chỉ root thấy và dùng được. Khôi phục từng thao tác; dữ liệu của người khác đang mở sẽ tự cập nhật.');
+const btnIds = await ev(`[...document.querySelectorAll('${L} tbody tr.adm-row [data-act=restore]')].map(b=>b.dataset.aid).join()`);
+ok('Khôi phục: a button only on data rows of lenh_sx / ban_giao / xuat_kho with INSERT / UPDATE / DELETE that are not undone (also on the undo of an undo = redo)', btnIds === '1022,1020,1010,1005,1004,1003', btnIds);
+ok('Khôi phục: no button on a thao tác row, on another table, or on an unknown operation', !(await ev(`!!document.querySelector('${kpBtn(1001)},${kpBtn(1000)}')`)) && (await ev(`[...document.querySelectorAll('${L} tbody tr.adm-row')].filter(r=>r.cells[2].textContent.startsWith('In phiếu')).every(r=>!r.querySelector('button[data-act=restore]'))`)) && (await ev(`document.querySelectorAll('${L} tbody tr.adm-row [data-act=restore]').length`)) === 6);
+const undoneIds = await ev(`[...document.querySelectorAll('${L} tbody tr.adm-row .adm-undone')].map(b=>b.dataset.aidBadge).join()`);
+ok('Khôi phục: "Đã khôi phục" badge from the undo entries on the page: d1002 (undone), d1021 (undone, its redo d1022 is not) but not d1020 (undone then redone) and no button on them', undoneIds === '1021,1002' && (await text(`${L} .adm-undone`)) === 'Đã khôi phục' && !(await ev(`!!document.querySelector('${kpBtn(1002)},${kpBtn(1021)}')`)), undoneIds);
+ok('Khôi phục: the button label names the action and Mã STT / Số PXK (aria-label), the visible text is Khôi phục', (await ev(`document.querySelector('${kpBtn(1005)}').getAttribute('aria-label')`)).includes('Xóa dòng Xuất kho T0123') && (await ev(`document.querySelector('${kpBtn(1005)}').getAttribute('aria-label')`)).includes('AH26/12-005') && (await text(kpBtn(1005))) === 'Khôi phục' && (await ev(`document.querySelector('${kpBtn(1003)}').getAttribute('aria-label')`)).includes('T0123'));
+ok('Khôi phục: source "khoi_phuc" is shown as Khôi phục', (await ev(`[...document.querySelectorAll('${L} .adm-src-khoi_phuc')].map(e=>e.textContent).join()`)).startsWith('Khôi phục'));
+await shot('97-khoi-phuc-log.png');
+
+// the three dry-run dialogs
+await openKp(1003, FX.sua);
+ok('sua: khoi_phuc_xem called with the audit number only; the dialog is open', J(await calls('khoi_phuc_xem')) === J([{ p_audit_id: 1003 }]) && (await dlgOpen()));
+ok('sua: focus starts on Hủy, the button is "Khôi phục" and enabled with no conflict', (await ev(`document.activeElement.hasAttribute('data-close')&&document.activeElement.textContent==='Hủy'`)) && (await text(`${D} [type=submit]`)) === 'Khôi phục' && !(await ev(`document.querySelector('${D} [type=submit]').disabled`)));
+const t1 = await dlgText();
+ok('sua: sổ, Mã STT, and column by column "hiện tại → sau khi khôi phục", ∅ for empty', t1.includes('Sổ Gia công ngoài') && t1.includes('T0123') && t1.includes('hiện tại → sau khi khôi phục') && /so_luong\s*10 → 12/.test(t1) && /ghi_chu\s*<img src=x onerror="window.__xss=7"> → ∅/.test(t1), t1);
+ok('sua: untrusted text is text (no element created, nothing ran)', await ev(`!document.querySelector('#dlg img')&&window.__xss===undefined`));
+ok('sua: no conflict block, no override box', !(await ev(`!!document.querySelector('${D} .adm-kp-xd')||!!document.querySelector('${D} [name=ep]')`)));
+await shot('98-khoi-phuc-sua.png');
+await closeDlg();
+ok('Hủy: closes with nothing restored', !(await dlgOpen()) && (await nCalls('khoi_phuc_thao_tac')) === 0);
+
+await openKp(1005, FX.xoa);
+const t2 = await dlgText();
+ok('xoa: says the row will be added back and lists the whole row: Mã STT, Số PXK, values', t2.includes('thêm lại') && /ma_stt\s*T0123/.test(t2) && /so_pxk\s*AH26\/12-005/.test(t2) && /so_luong\s*4/.test(t2) && t2.includes('Sổ Xuất công trình') && t2.includes('Số PXK AH26/12-005'), t2);
+ok('xoa: hostile text in the row stays text', await ev(`!document.querySelector('#dlg img')&&window.__xss===undefined`));
+await closeDlg();
+await openKp(1004, FX.them);
+const t3 = await dlgText();
+ok('them: says the row will be deleted and lists the row as it is now', t3.includes('xóa dòng này') && /ma_stt\s*T0124/.test(t3) && /nguoi_giao\s*An/.test(t3) && t3.includes('Sổ Điều chuyển'), t3);
+await closeDlg();
+
+// conflicts
+await openKp(1003, { ...FX.sua, xung_dot: [SOFT] });
+const xd = await ev(`(()=>{const b=document.querySelector('#dlg .adm-kp-xd');return b?[b.textContent.replace(/\\s+/g,' '),getComputedStyle(b).color,getComputedStyle(b).backgroundColor,b.getAttribute('role')]:null})()`);
+ok('soft conflict: a red block with the server text (as text), role alert', xd && xd[0].includes('Dữ liệu đã bị sửa lại sau thao tác này') && xd[0].includes('<img src=x') && xd[3] === 'alert' && ratio(xd[1], xd[2]) >= 4.5 && (await ev(`!document.querySelector('#dlg img')&&window.__xss===undefined`)), xd);
+ok('soft conflict: the override box "Ghi đè dù dữ liệu đã bị sửa sau đó" is offered, unchecked, labelled; Khôi phục is disabled until it is ticked', (await text(`${D} label:has([name=ep])`)) === 'Ghi đè dù dữ liệu đã bị sửa sau đó' && !(await ev(`document.querySelector('${D} [name=ep]').checked`)) && (await ev(`document.querySelector('${D} [type=submit]').disabled`)));
+await click(`${D} [name=ep]`);
+ok('soft conflict: ticking the box enables Khôi phục', !(await ev(`document.querySelector('${D} [type=submit]').disabled`)));
+await click(`${D} [name=ep]`);
+ok('soft conflict: unticking disables it again', await ev(`document.querySelector('${D} [type=submit]').disabled`));
+await click(`${D} [name=ep]`);
+await ev(`logQ.length=0`);
+await submit(`${D} form`); await idle(); await sleep(80); await idle();
+ok('soft conflict + box ticked: ONE khoi_phuc_thao_tac call with p_ep = true', J(await calls('khoi_phuc_thao_tac')) === J([{ p_audit_id: 1003, p_ep: true }]), await calls('khoi_phuc_thao_tac'));
+ok('success: dialog closed, toast "Đã khôi phục", the log was reloaded', !(await dlgOpen()) && (await text('#toast')).includes('Đã khôi phục') && (await ev(`logQ.length`)) >= 1);
+ok('success: the row now shows the "Đã khôi phục" badge instead of the button (from the new undo entry in the reloaded log)', !(await ev(`!!document.querySelector('${kpBtn(1003)}')`)) && (await ev(`!!document.querySelector('${L} [data-aid-badge="1003"]')`)));
+ok('success: focus is somewhere in the log, not lost on <body>', await ev(`document.getElementById('panel-nhatky').contains(document.activeElement)`), await ev(`document.activeElement.tagName`));
+ok('success: the "Khôi phục" entry of the undo is in the list (thao tác row, no button)', (await ev(`document.querySelectorAll('${L} tbody tr.adm-row')[0].cells[2].textContent`)).includes('Khôi phục sửa') && !(await ev(`!!document.querySelectorAll('${L} tbody tr.adm-row')[0].querySelector('[data-act=restore]')`)));
+
+await openKp(1004, { ...FX.them, xung_dot: [HARD] });
+ok('hard conflict: red block, NO override box, Khôi phục disabled, focus on Hủy', (await ev(`!!document.querySelector('${D} .adm-kp-xd')`)) && !(await ev(`!!document.querySelector('${D} [name=ep]')`)) && (await ev(`document.querySelector('${D} [type=submit]').disabled`)) && (await ev(`document.activeElement.hasAttribute('data-close')`)));
+await ev(`document.querySelector('${D} form').requestSubmit()`); await idle();
+ok('hard conflict: submitting anyway calls nothing', (await nCalls('khoi_phuc_thao_tac')) === 0);
+await closeDlg();
+await openKp(1004, { ...FX.them, xung_dot: [SOFT, HARD] });
+ok('soft and hard together: no override box, Khôi phục disabled, both texts shown', !(await ev(`!!document.querySelector('${D} [name=ep]')`)) && (await ev(`document.querySelector('${D} [type=submit]').disabled`)) && (await ev(`document.querySelectorAll('${D} .adm-kp-xd li').length`)) === 2);
+await shot('99-khoi-phuc-xung-dot.png');
+await closeDlg();
+
+// no conflict: p_ep is false
+await ev(`KPDONE.length=0`);
+await openKp(1004, FX.them);
+await submit(`${D} form`); await idle(); await sleep(80); await idle();
+ok('no conflict: ONE call with p_ep = false', J(await calls('khoi_phuc_thao_tac')) === J([{ p_audit_id: 1004, p_ep: false }]), await calls('khoi_phuc_thao_tac'));
+
+// errors
+await openKp(1005, FX.xoa);
+await ev(`cfg.kpErr={code:'KP001',message:'Có xung đột, chưa khôi phục gì',details:JSON.stringify([{ma:'SUA_SAU',cung:false,mo_ta:'Dòng đã bị sửa <b>sau đó</b>'}])}`);
+await submit(`${D} form`); await idle(); await sleep(60); await idle();
+const e1 = await text(`${D} .error`);
+ok('KP001: the dialog stays open and says in Vietnamese what is new (text only); buttons usable again', (await dlgOpen()) && e1.includes('Dòng đã bị sửa <b>sau đó</b>') && !(await ev(`!!document.querySelector('#dlg b')`)) && !(await ev(`document.querySelector('${D} [type=submit]').disabled`)) && !(await ev(`document.querySelector('${D} [data-close]').disabled`)), e1);
+await ev(`cfg.kpErr={code:'KP002',message:'Thao tác này đã được khôi phục rồi.'}`);
+await submit(`${D} form`); await idle(); await sleep(60); await idle();
+ok('KP002: the server\'s Vietnamese message is shown', (await text(`${D} .error`)) === 'Thao tác này đã được khôi phục rồi.');
+await ev(`cfg.kpErr={code:'23505',message:'duplicate key value violates unique constraint "lenh_sx_loai_ma_stt_key"'}`);
+await submit(`${D} form`); await idle(); await sleep(60); await idle();
+ok('an English database error is translated, not shown raw', (await text(`${D} .error`)).includes('Mã STT') && !(await text(`${D} .error`)).includes('duplicate key'));
+await ev(`cfg.kpErr={code:'42501',message:'Không đủ quyền'}`);
+await submit(`${D} form`); await idle(); await sleep(60); await idle();
+ok('42501: "Không đủ quyền"', (await text(`${D} .error`)) === 'Không đủ quyền');
+await closeDlg();
+await ev(`cfg.xemErr={code:'P0002',message:'Không tìm thấy dòng nhật ký này'};cfg.kpErr=null`);
+await click(kpBtn(1005)); await idle(); await sleep(60); await idle();
+ok('khoi_phuc_xem fails: no dialog, the message is on the screen (role alert), buttons not stuck', !(await dlgOpen()) && (await text(`${L} .adm-err`)) === 'Không tìm thấy dòng nhật ký này' && (await ev(`document.querySelector('${L} .adm-err').getAttribute('role')`)) === 'alert' && !(await ev(`document.querySelector('${L} [data-act=reload]').disabled`)));
+await ev(`cfg.xemErr=null`);
+
+// busy: one call at a time, buttons of the dialog disabled while it runs; a hung server
+await openKp(1005, FX.xoa);
+await ev(`cfg.delay=q=>q.t==='rpc:khoi_phuc_thao_tac'?400:0`);
+await ev(`(()=>{const f=document.querySelector('#dlg form');f.requestSubmit();f.requestSubmit();})()`); await sleep(120);
+ok('busy: while the call runs both dialog buttons and the log buttons are disabled', (await ev(`[...document.querySelectorAll('#dlg button,${L} button')].every(b=>b.disabled)`)));
+await ev(`document.getElementById('dlg').dispatchEvent(new Event('cancel',{cancelable:true}))`);
+ok('busy: Esc (cancel) does not close the dialog', await dlgOpen());
+await sleep(700); await idle(); await sleep(60); await idle();
+ok('busy: a double submit made ONE call; then the dialog closed and the buttons work', (await nCalls('khoi_phuc_thao_tac')) === 1 && !(await dlgOpen()) && !(await ev(`document.querySelector('${L} [data-act=reload]').disabled`)));
+await ev(`cfg.delay=0;window.ADM_FN_TIMEOUT=300`);
+await openKp(1010, FX.them);
+await ev(`cfg.delay=q=>q.t==='rpc:khoi_phuc_thao_tac'?2000:0`);
+await submit(`${D} form`); await sleep(700);
+ok('hung server: after the timeout a Vietnamese message that tells to check the log first, dialog open, buttons usable', (await dlgOpen()) && (await text(`${D} .error`)).includes('không trả lời') && (await text(`${D} .error`)).includes('nhật ký') && !(await ev(`document.querySelector('${D} [type=submit]').disabled`)));
+await ev(`window.ADM_FN_TIMEOUT=0;cfg.delay=0`);
+await closeDlg(); await sleep(2100); await idle();
+// the same for the dry run
+await ev(`window.ADM_FN_TIMEOUT=300;cfg.delay=q=>q.t==='rpc:khoi_phuc_xem'?2000:0`);
+await click(kpBtn(1010)); await sleep(700);
+ok('hung dry run: no dialog, message on the screen, buttons usable again', !(await dlgOpen()) && (await text(`${L} .adm-err`)).includes('không trả lời') && !(await ev(`document.querySelector('${L} [data-act=reload]').disabled`)));
+await ev(`window.ADM_FN_TIMEOUT=0;cfg.delay=0`); await sleep(2100); await idle();
+
+// root only, defensively: a stale button of a non-root session does nothing
+await ev(`window.__stale=document.querySelector('${kpBtn(1010)}')`);
+await logout();
+await ev(`reset();cfg.role='admin'`); await login('admin', 'ad@x.vn');
+await ev(`rpcs.length=0`);
+await ev(`showTab('nhatky')`); await idle(); await sleep(60);
+ok('admin: no help line, no button, the screen says "Không đủ quyền."', (await text(L)) === 'Không đủ quyền.' && !(await ev(`!!document.querySelector('${L} .adm-help,${L} [data-act=restore]')`)));
+await ev(`document.querySelector('${L}').append(window.__stale)`);
+await click(`${L} [data-act=restore]`); await idle();
+ok('a stale Khôi phục button put back by hand does nothing for a non-root session (no call, no dialog)', (await nCalls('khoi_phuc_xem')) === 0 && !(await dlgOpen()));
+await logout();
+await ev(`window.LOGS=window.LOGS0`);
 
 // ===== E. colours (contrast) =====
 await ev(`reset()`); await login('root');

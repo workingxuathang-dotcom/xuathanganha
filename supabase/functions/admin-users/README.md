@@ -21,7 +21,19 @@ Chạy `013_root_an.sql` (rồi `013_verify.sql`) trước khi triển khai lạ
   chưa nằm trong danh sách…" (giống mọi tài khoản Auth không có trong danh sách). Không bao giờ có "đã tồn tại" hay "không đủ quyền" lộ root.
 - Function này không trả danh sách hay nhật ký; chỉ `{ ok }` hoặc `{ error }`. Nhật ký chỉ root đọc được (RLS).
 - Admin vẫn không tạo / nâng lên admin hoặc root; root cuối cùng vẫn được bảo vệ.
-- Cột `created_by` của người do root tạo để trống (để admin không đọc được e-mail root ở cột đó).
+- Cột `created_by` của người do root tạo ghi là "hệ thống" (từ `013b`; 013 để trống; admin không đọc được e-mail root ở cột đó).
+
+## Admin thêm người dùng: chống dò root (từ `013b_created_by.sql`)
+Chủ công ty quyết định: admin VẪN được thêm người dùng (chấp nhận rủi ro còn lại: admin có thể dò xem một e-mail có phải root không bằng cách thử thêm nó).
+Giảm thiểu, chỉ áp dụng khi người gọi `tao` là admin (root không đổi):
+- Mọi lý do từ chối trên đường này (e-mail của root, tài khoản Auth chưa có trong danh sách, hỏi quá quyền) trả MỘT câu trả lời duy nhất:
+  HTTP 403 "Không thể thêm tài khoản này. Kiểm tra lại email hoặc liên hệ quản trị cao nhất." Không còn phân biệt được "có trong Auth nhưng bị ẩn" với "bị từ chối".
+  ("Người dùng đã tồn tại" cho một người đang hoạt động mà admin đọc được vẫn như cũ: nó không lộ root.)
+- Mỗi lần thêm bị từ chối được ghi vào `nhat_ky` (hanh_dong `nguoi_dung_tao_bi_tu_choi`, doi_tuong = e-mail đã gõ, email = admin,
+  chi_tiet `{ ly_do_noi_bo }`) bằng khóa service-role; chỉ root đọc được. Không ghi được nhật ký thì function báo lỗi 500 (không trả lời "từ chối" mà không ghi dấu vết): cần `013b` đã chạy.
+- Mỗi admin tối đa 10 lần bị từ chối mỗi giờ; sau đó trả 429 "Thử quá nhiều lần, hãy đợi 1 giờ" và không gọi hàm SQL nữa.
+- CÒN HỞ (chủ đã chấp nhận): admin gọi thẳng PostgREST `rpc/nguoi_dung_them` (không qua function này) vẫn được, nên vẫn dò được ở mức SQL, và lần gọi đó không bị giới hạn 10 lần/giờ.
+  Giao diện web chỉ dùng đường Edge Function ở trên.
 
 ## Before deploying (trước khi triển khai function)
 - Đã làm xong các bước trên. Function chỉ chạy đúng khi các hàm SQL của 010 đã có.
