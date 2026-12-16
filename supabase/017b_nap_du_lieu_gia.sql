@@ -4,7 +4,7 @@
 --   lenh_sx.ma_stt 'ZT100001'...  (ban_giao and xuat_kho rows carry the same Mã STT)   and   lenh_sx.so_lenh_sx 'TEST-...'
 --   Their Số PXK is 'ZZyy/mm-NNN' (never 'AH...'), so the real phiếu numbering and the floors in so_pxk_san are NOT touched,
 --   and the "Mã STT gợi ý" (T + largest + 1) is not disturbed either.
--- SIZE: each Run adds 10,000 Mã STT (= 10,000 rows in each of the 3 tables, about 12 MB). It adds nothing once the database is
+-- SIZE: each Run adds up to 5 batches of 10,000 Mã STT (= rows in each of the 3 tables, a batch is about 12 MB). It adds nothing once the database is
 --   430 MB or more, so it ends below about 450 MB. Run it again and again until the result says DỪNG.
 -- WHILE THE FAKE ROWS EXIST: the Báo cáo numbers (tons, phiếu counts, charts) include them. Run it outside working hours and tell
 --   the staff, or use it only for your own measurements, then run 017c.
@@ -16,8 +16,9 @@ declare
   batch constant int := 10000;
   start int;
 begin
+  for i in 1..5 loop -- up to 5 batches per Run, and each one re-checks the size first
   if pg_database_size(current_database()) >= 430 * 1024 * 1024 then
-    return;
+    exit;
   end if;
   select count(*) into start from public.lenh_sx where ma_stt like 'ZT%';
 
@@ -42,6 +43,7 @@ begin
     'Xuất công trình', 'Xuất bán', 'DỮ LIỆU THỬ', 'ZLX-' || (n / 30), 'Đội ' || (n % 14), '51C-' || (10000 + n % 90000),
     'Người lập ' || (n % 6), 'Thủ kho ' || (n % 4)
   from generate_series(start + 1, start + batch) n;
+  end loop;
 end $$;
 
 analyze public.lenh_sx;
