@@ -95,7 +95,7 @@ function setLoai(loai, keepRows) {
 
 const PAGE_CSS = {
   phieu: '@page { size: A4 landscape; margin: 1.3cm 0.6cm 1cm; }',
-  bangke: '@page { size: A4 portrait; margin: 1.3cm 0.8cm 1cm; }'
+  bangke: '@page { size: A4 landscape; margin: 1.3cm 0.6cm 1cm; }'
 };
 function showTab(tab) {
   state.tab = tab;

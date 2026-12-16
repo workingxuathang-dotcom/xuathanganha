@@ -63,6 +63,8 @@ function fitWidth(sheet) {
   if (r < 1) f.style.zoom = r;
 }
 
+// The company header (logo, name, addresses) at the top of both printed sheets. Same folder as index.html, so it works from file://.
+const LETTERHEAD = '<img class="letterhead" src="tieu-de.jpg" alt="Công ty Cổ phần Cơ khí Xây dựng Thương mại Đại Dũng">';
 const PHIEU_W = [12.3, 36.5, 35.8, 15.5, 20.2, 22.2, 15.3, 14.5, 12.3, 13, 19.5, 13.7, 13.8, 22.5];
 const PHIEU_H = ['Mã BTP', 'Mặt hàng', 'Quy cách (Rộng * dày)', 'Chiều dài', 'ĐVT', 'Đơn trọng (kg/tấm)', 'SL PKL', 'SL đã BG',
   'SL đã xuất', 'Số lượng thực xuất (tấm)', 'SL quy đổi (kg)', 'SL còn lại theo PKL', 'Thực nhận', 'Ghi chú'];
@@ -74,7 +76,7 @@ function renderPhieu(h, lines, loai) {
   const td = v => '<td>' + esc(v) + '</td>', tn = v => '<td class="n">' + esc(num(v)) + '</td>';
   const sig = a => '<tr>' + a.map(v => '<td>' + v + '</td>').join('') + '</tr>';
   const nk = vnDate(h.ngay_xk);
-  return '<div class="fit"><div class="logo-band"></div>' +
+  return '<div class="fit">' + LETTERHEAD +
     '<div class="p-meta"><span>Số Phiếu: ' + esc(h.so_pxk) + '</span><span>Số lệnh/ yêu cầu: ' + esc(h.so_lenh_xuat) +
       '</span><span>Số xe : ' + esc(h.so_xe) + '</span></div>' +
     '<h1 class="p-title">PHIẾU XUẤT KHO THÀNH PHẨM - BÁN THÀNH PHẨM</h1>' +
@@ -109,7 +111,7 @@ const BK_W = { 4: '2.2cm', 5: '1.5cm', 6: '2.2cm', 14: '1.8cm', 15: '1.4cm' };
 function renderBangKe(rows, loai) {
   const td = v => '<td>' + esc(v) + '</td>', tn = v => '<td class="n">' + esc(num(v)) + '</td>';
   const nw = v => '<td class="nw">' + esc(v) + '</td>';
-  return '<div class="fit"><h1 class="bk-title">BẢNG KÊ XUẤT HÀNG THÀNH PHẨM - BÁN THÀNH PHẨM ( ' + esc((SO[loai] || loai).toLocaleUpperCase('vi')) + ' )</h1>' +
+  return '<div class="fit">' + LETTERHEAD + '<h1 class="bk-title">BẢNG KÊ XUẤT HÀNG THÀNH PHẨM - BÁN THÀNH PHẨM ( ' + esc((SO[loai] || loai).toLocaleUpperCase('vi')) + ' )</h1>' +
     '<div class="bk-meta"><span>Bộ phận: Kho DDC - An Hạ</span><span>Ngày báo cáo: ' + today() + '</span></div>' +
     '<table class="bk"><thead><tr>' + BK_H.map((x, i) => '<th>' + (BK_W[i] ? '<div style="min-width:' + BK_W[i] + '">' + x + '</div>' : x) + '</th>').join('') + '</tr></thead><tbody>' +
     rows.map((r, i) => '<tr><td class="n">' + (i + 1) + '</td>' + nw(vnDate(r.ngay_xk)) + nw(r.so_pxk) + nw(r.ma_ct) + td(r.ten_ct) +

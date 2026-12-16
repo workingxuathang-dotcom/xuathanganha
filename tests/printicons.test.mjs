@@ -90,5 +90,15 @@ ok('back from the phiếu: Xuất kho, same page', (await ev(`state.tab`)) === '
 await ev(`openPhieu('AH26/12-124','GCN')`); await idle();
 ok('a phiếu opened from Báo cáo (openPhieu) shows no "Quay lại Xuất kho"', await ev(`document.querySelector('#panel-phieu [data-act=back]').hidden`));
 await ev(`showTab('xk')`); await idle();
+// ===== both printed sheets: A4 landscape with the company header image on top =====
+ok('PAGE_CSS: phiếu and bảng kê are both A4 landscape', await ev(`/A4 landscape/.test(PAGE_CSS.phieu)&&/A4 landscape/.test(PAGE_CSS.bangke)&&!/portrait/.test(PAGE_CSS.bangke)`));
+ok('both sheets are the landscape sheet (29.7 cm) on screen', await ev(`['sheet-phieu','sheet-bangke'].every(i=>document.getElementById(i).classList.contains('landscape')&&!document.getElementById(i).classList.contains('portrait'))`));
+await ev(`document.getElementById('sheet-phieu').innerHTML=renderPhieu({so_pxk:'AH26/12-1',ngay_xk:'2026-12-14'},[],'GCN');document.getElementById('sheet-bangke').innerHTML=renderBangKe([],'GCN')`);
+await ev(`showTab('phieu')`); await idle();
+await ev(`new Promise(r=>{const i=document.querySelector('#sheet-phieu img.letterhead');i.complete?r():i.onload=r})`);
+ok('phiếu: header image tieu-de.jpg first in the sheet, loaded, full width', await ev(`(i=>i&&i.getAttribute('src')==='tieu-de.jpg'&&i.naturalWidth===1174&&i===document.querySelector('#sheet-phieu .fit').firstElementChild&&Math.abs(i.getBoundingClientRect().width-i.parentElement.getBoundingClientRect().width)<2)(document.querySelector('#sheet-phieu img.letterhead'))`));
+await ev(`showTab('bangke')`); await idle();
+await ev(`new Promise(r=>{const i=document.querySelector('#sheet-bangke img.letterhead');i.complete?r():i.onload=r})`);
+ok('bảng kê: header image first in the sheet, then the title', await ev(`(f=>f.firstElementChild.matches('img.letterhead[src="tieu-de.jpg"]')&&f.children[1].matches('h1.bk-title')&&f.firstElementChild.naturalWidth===1174)(document.querySelector('#sheet-bangke .fit'))`));
 ok('no script errors', app.errors().length === 0, app.errors());
 await done();

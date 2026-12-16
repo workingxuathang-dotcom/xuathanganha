@@ -340,7 +340,7 @@ dialog::backdrop { background: rgba(16, 24, 32, .55); }
 .sheet .total td { font-weight: bold; }
 .sheet .total td:first-child { text-align: center; }
 
-.logo-band { height: 2cm; }
+.letterhead { display: block; width: 100%; height: auto; margin: 0 0 .3cm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .p-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; font-size: 14pt; font-weight: bold; }
 .p-meta span:nth-child(2) { text-align: center; }
 .p-meta span:nth-child(3) { text-align: right; }
