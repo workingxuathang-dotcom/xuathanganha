@@ -1049,3 +1049,11 @@ end;
 $$;
 revoke execute on function public.phieu_nhay_so(text) from public, anon;
 grant execute on function public.phieu_nhay_so(text) to authenticated;
+
+-- 016b: planner settings of the four heavy report functions (see 016b_tinh_chinh_ham.sql)
+alter function public.bc_xuat_theo_ngay(text, date, date, text) set work_mem = '64MB';
+alter function public.bc_xuat_theo_ngay(text, date, date, text) set enable_nestloop = off;
+alter function public.bc_theo_thang(text, int) set work_mem = '64MB';
+alter function public.bc_theo_thang(text, int) set enable_nestloop = off;
+alter function public.bc_tinh_hinh(text, text, text, boolean, text) set work_mem = '64MB';
+alter function public.bc_phieu(text, date, date, text) set work_mem = '64MB';
