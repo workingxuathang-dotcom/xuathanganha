@@ -3,6 +3,7 @@
 -- so 30,000 fake deletes do not write 30,000 audit_log rows (that would grow the database again). They are back on at COMMIT.
 -- Afterwards the files on disk stay big until the space is reused; to give it back run the 3 "vacuum full" lines, one at a time
 -- (each locks its table for a few seconds: do it outside working hours).
+set statement_timeout = 0; -- deleting hundreds of thousands of rows takes longer than the editor's default limit
 begin;
 alter table public.xuat_kho disable trigger audit_row;
 alter table public.ban_giao disable trigger audit_row;
