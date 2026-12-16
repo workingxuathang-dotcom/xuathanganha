@@ -357,9 +357,10 @@ function renderDash(d) {
   const foot = '<p class="dk-foot"><span>Số liệu lúc ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + ' ' + today() + '.' +
     (d.und.n ? ' Khối lượng theo thời gian không gồm ' + INT.format(d.und.n) + ' dòng xuất kho chưa có Ngày XK (' + T(d.und.k) + ').' : '') + '</span>' +
     '<button class="dk-btn" type="button" data-act="reload">Tải lại</button></p>';
+  const first = !b.querySelector('.dk-ring'); // nothing drawn yet: the intro starts from 0 now, not from the moment the tab was clicked
   b.innerHTML = yearHas ? SKEL() + foot : msg(d, d.nam) + foot;
   wire(b);
-  if (yearHas && !introDone) { introDone = true; introOn(); }
+  if (yearHas && (first || !introDone)) { introDone = true; introOn(); }
   else if (b.classList.contains('dk-intro')) b.style.setProperty('--el', (Date.now() - introAt) / 1000 + 's'); // a redraw mid-intro continues the same timeline instead of restarting it
   if (!yearHas) return fitTable();
   segs(); renderKL(); renderCal(); renderSum(); renderRing(); renderPh();
