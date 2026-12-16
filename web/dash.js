@@ -340,7 +340,8 @@ const msg = (d, nam) => '<p class="dk-msg" role="note">' + (d.days.length || !d.
   : 'Chưa có dòng xuất kho nào có Ngày XK' + (d.loai ? ' trong sổ ' + esc(SO[d.loai]) : '') + ', nên chưa vẽ được biểu đồ.') + '</p>';
 
 let introT; // the charts draw themselves for 3 s each time the Báo cáo tab is opened (and on the first draw)
-function introOn() { const b = box(); if (!b) return; b.classList.add('dk-intro'); clearTimeout(introT); introT = setTimeout(() => b.classList.remove('dk-intro'), 3000); }
+let introAt = 0;
+function introOn() { const b = box(); if (!b) return; introAt = Date.now(); b.style.setProperty('--el', '0s'); b.classList.add('dk-intro'); clearTimeout(introT); introT = setTimeout(() => b.classList.remove('dk-intro'), 3000); }
 HOOKS.tab.push(tab => { if (tab === 'baocao') introOn(); });
 let introDone = false;
 function renderDash(d) {
@@ -359,6 +360,7 @@ function renderDash(d) {
   b.innerHTML = yearHas ? SKEL() + foot : msg(d, d.nam) + foot;
   wire(b);
   if (yearHas && !introDone) { introDone = true; introOn(); }
+  else if (b.classList.contains('dk-intro')) b.style.setProperty('--el', (Date.now() - introAt) / 1000 + 's'); // a redraw mid-intro continues the same timeline instead of restarting it
   if (!yearHas) return fitTable();
   segs(); renderKL(); renderCal(); renderSum(); renderRing(); renderPh();
   fitTable();
