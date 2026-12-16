@@ -28,9 +28,9 @@ const nice = v => { const e = 10 ** Math.floor(Math.log10(v || 1)), f = v / e; r
 // Thin sparklines, plain SVG, decorative (the numbers beside them say the same): bars (the selected one white) or a line.
 const sparkBars = (vals, on) => { const mx = Math.max(0, ...vals) || 1, w = 120 / vals.length;
   return '<svg class="dk-spark" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true">' + vals.map((v, i) => { const h = Math.max(2, v / mx * 36);
-    return '<rect x="' + (i * w + w * .2).toFixed(1) + '" y="' + (40 - h).toFixed(1) + '" width="' + (w * .6).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="1.5"' + (i === on ? ' class="on"' : '') + '/>'; }).join('') + '</svg>'; };
+    return '<rect style="--i:' + i + '" x="' + (i * w + w * .2).toFixed(1) + '" y="' + (40 - h).toFixed(1) + '" width="' + (w * .6).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="1.5"' + (i === on ? ' class="on"' : '') + '/>'; }).join('') + '</svg>'; };
 const sparkLine = vals => { const mx = Math.max(0, ...vals) || 1;
-  return '<svg class="dk-spark" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"><polyline vector-effect="non-scaling-stroke" points="' +
+  return '<svg class="dk-spark ln" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"><polyline vector-effect="non-scaling-stroke" points="' +
     vals.map((v, i) => (i / (vals.length - 1) * 120).toFixed(1) + ',' + (37 - v / mx * 33).toFixed(1)).join(' ') + '"/></svg>'; };
 
 // ---------- data ----------
@@ -148,7 +148,7 @@ function renderKL() {
     const on = i === st.sel, f = x.k / top, big = f >= .16;
     const lbl = x.name + (x.part ? ' (' + x.part + ')' : '') + ': ' + T(x.k) + ', ' + INT.format(x.p) + ' phiếu' +
       (x.fut ? ', chưa đến' : x.r == null ? '' : ', ' + (x.r > 0 ? 'tăng ' : x.r < 0 ? 'giảm ' : 'không đổi ') + (x.r ? PC.format(Math.abs(x.r)) + ' ' : '') + x.vs);
-    return '<div class="dk-col"><div class="dk-slot" style="--f:' + f.toFixed(4) + '">' +
+    return '<div class="dk-col" style="--i:' + i + '"><div class="dk-slot" style="--f:' + f.toFixed(4) + '">' +
       (on && !x.fut ? '<span class="dk-over" aria-hidden="true">' + pill(x.r) + '</span>' + (x.k && !big ? '<span class="dk-val">' + esc(tn(x.k)) + '</span>' : '') : '') +
       '<button type="button" role="radio" class="dk-hit' + (x.fut ? ' future' : '') + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '"' + (x.fut ? ' aria-disabled="true"' : '') +
       ' data-i="' + i + '" aria-label="' + esc(lbl) + '"><span class="dk-bar' + (x.k ? '' : ' zero') + '">' + (on && x.k && big ? '<span class="dk-inval">' + esc(tn(x.k)) + '</span>' : '') + '</span></button></div>' +
@@ -261,7 +261,7 @@ function renderRing() {
     if (!span) return '';
     let a = a0 + cap, b = a0 + span - cap;
     if (live.length === 1) { a = 0; b = 2 * Math.PI; } else if (b - a < .012) { const m = a0 + span / 2; a = m - .006; b = m + .006; }
-    return '<path class="dk-slice" data-k="' + v.key + '" d="' + arc(RS, a, b) + '" stroke="' + v.col + '"' + (v.dim ? ' opacity=".3"' : '') + '/>';
+    return '<path class="dk-slice" pathLength="1" data-k="' + v.key + '" d="' + arc(RS, a, b) + '" stroke="' + v.col + '"' + (v.dim ? ' opacity=".3"' : '') + '/>';
   }).join('');
   const gap = [[.45, Math.PI / 2 - .3], [Math.PI / 2 + .3, Math.PI - .3], [Math.PI + .3, 2 * Math.PI - .45]];
   const f = l > 0 ? Math.min(1, x / l) : 0, byName = st.by === 'so' ? 'THEO SỔ' : 'THEO LOẠI HÌNH';
@@ -269,7 +269,7 @@ function renderRing() {
     '<text x="200" y="15" text-anchor="middle">' + byName + '</text><text x="200" y="396" text-anchor="middle">' + (con < 0 ? 'XUẤT VƯỢT' : 'CÒN LẠI') + '</text>' +
     '<text transform="translate(394 200) rotate(90)" text-anchor="middle">ĐÃ XUẤT</text>' +
     '<circle class="dk-track" cx="200" cy="200" r="' + RS + '" stroke-width="14"/>' + arcs +
-    '<circle class="dk-track" cx="200" cy="200" r="' + RP + '" stroke-width="6"/>' + (f > 0 ? '<path class="dk-prog" d="' + arc(RP, 0, f * 2 * Math.PI) + '"/>' : '');
+    '<circle class="dk-track" cx="200" cy="200" r="' + RP + '" stroke-width="6"/>' + (f > 0 ? '<path class="dk-prog" pathLength="1" d="' + arc(RP, 0, f * 2 * Math.PI) + '"/>' : '');
   q('.dk-ring svg').setAttribute('aria-label', (l > 0 ? 'Đã xuất ' + pct + ' khối lượng lệnh: ' + T(x) + ' trên ' + T(l) + '. ' : 'Chưa có khối lượng lệnh. ') + 'Tỷ trọng khối lượng xuất năm ' + st.nam + (st.by === 'so' ? ' theo sổ' : ' theo loại hình xuất') + ': ' + (ALL ? S.map(v => v.name + ' ' + PC.format(share(v))).join(', ') : 'chưa có số liệu') + '.');
   q('.dk-mv').textContent = pct;
   q('.dk-ml').textContent = l > 0 ? 'đã xuất / KL lệnh' : 'chưa có khối lượng lệnh';
@@ -339,6 +339,7 @@ const SKEL = () => '<div class="dk">' +
 const msg = (d, nam) => '<p class="dk-msg" role="note">' + (d.days.length || !d.und.n ? 'Chưa có dữ liệu xuất kho' + (d.days.length ? ' năm ' + nam : '') + (d.loai ? ' trong sổ ' + esc(SO[d.loai]) : '') + '.'
   : 'Chưa có dòng xuất kho nào có Ngày XK' + (d.loai ? ' trong sổ ' + esc(SO[d.loai]) : '') + ', nên chưa vẽ được biểu đồ.') + '</p>';
 
+let introDone = false; // the chart animation plays once, the first time the dashboard is drawn after the page loads
 function renderDash(d) {
   const b = box(), now = new Date();
   dashClear();
@@ -354,6 +355,7 @@ function renderDash(d) {
     '<button class="dk-btn" type="button" data-act="reload">Tải lại</button></p>';
   b.innerHTML = yearHas ? SKEL() + foot : msg(d, d.nam) + foot;
   wire(b);
+  if (yearHas && !introDone) { introDone = true; b.classList.add('dk-intro'); setTimeout(() => b.classList.remove('dk-intro'), 3000); }
   if (!yearHas) return fitTable();
   segs(); renderKL(); renderCal(); renderSum(); renderRing(); renderPh();
   fitTable();

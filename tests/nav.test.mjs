@@ -51,7 +51,7 @@ for (const [t, label] of [['bg', 'Bàn giao'], ['xk', 'Xuất kho'], ['phieu', '
     [...document.querySelectorAll('.nav-item')].every(b=>(b.getAttribute('aria-current')==='page')===(b.id==='tab-${t}'))&&document.getElementById('panel-${t}').getAttribute('aria-labelledby')==='tab-${t}'`) &&
     (await ev(`document.getElementById('crumb').textContent`)) === 'Cấu kiện › ' + label);
 }
-await sleep(400); // the item's colour and bar transitions (.15s, .2s) have finished
+await sleep(3300); // (the dashboard intro, 3 s, may still be running) the item's colour and bar transitions (.15s, .2s) have finished
 ok('the current item is marked by more than colour: bold, white block, a 4px bar (::before) that the other items do not show', await ev(`(()=>{const c=getComputedStyle(document.querySelector('.nav-item[aria-current=page]')),o=getComputedStyle(document.getElementById('tab-bg')),cb=getComputedStyle(document.querySelector('.nav-item[aria-current=page]'),'::before'),ob=getComputedStyle(document.getElementById('tab-bg'),'::before');return c.fontWeight==='700'&&o.fontWeight!=='700'&&c.backgroundColor==='rgb(255, 255, 255)'&&o.backgroundColor!=='rgb(255, 255, 255)'&&parseFloat(cb.width)===4&&cb.opacity==='1'&&ob.opacity==='0'&&cb.backgroundColor!=='rgba(0, 0, 0, 0)'})()`));
 // contrast of the white text on the sidebar, for each sổ and for Báo cáo (slate)
 const lum = c => { const f = /^color\(srgb/.test(c), [r, g, b] = c.replace(/^color\(srgb/, '').match(/\d*\.?\d+/g).slice(0, 3).map(v => { v = f ? +v : v / 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };

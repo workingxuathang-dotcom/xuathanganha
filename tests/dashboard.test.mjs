@@ -91,7 +91,7 @@ ok('Tổng quan is the first report and the default; the dashboard is shown, the
 ok('filter row: the shared Sổ select first, then Năm (this year) with ‹ ›; the header sổ stays hidden', await ev(`(()=>{const t=document.querySelector('${X} .toolbar[data-rep=dash]');return t.firstElementChild.querySelector('#bc-loai')&&t.querySelector('[name=nam]').value==='${CUR}'&&t.querySelectorAll('[data-act=yr]').length===2&&getComputedStyle(document.querySelector('.topbar .so')).display==='none'})()`));
 ok('the dashboard is the dark box; the rest of the page stays light', await ev(`getComputedStyle(document.querySelector('${DSH}')).backgroundColor==='rgb(42, 45, 94)'&&/radial-gradient.*linear-gradient/.test(getComputedStyle(document.querySelector('${DSH}')).backgroundImage)&&(()=>{for(const e of [document.body,document.documentElement]){const c=getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);if(c[3]!==0)return c[0]>200&&c[1]>200}return true})()&&getComputedStyle(document.querySelector('${X} .toolbar[data-rep=dash]')).backgroundColor!=='rgb(42, 45, 94)'`));
 // every rule of dash.css is scoped under .dash
-const css = fs.readFileSync(new URL('../web/dash.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = fs.readFileSync(new URL('../web/dash.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
 const sels = [...css.matchAll(/(?:^|[{}])\s*([^{}]+)\{/g)].map(m => m[1].trim()).filter(s => !s.startsWith('@'));
 const loose = sels.flatMap(s => s.split(',').map(x => x.trim())).filter(x => !x.startsWith('.dash'));
 ok('dash.css: every selector starts with .dash (nothing leaks into the light app)', sels.length > 80 && !loose.length, loose);
