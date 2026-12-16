@@ -27,7 +27,7 @@ Chạy `013_root_an.sql` (rồi `013_verify.sql`) trước khi triển khai lạ
 Chủ công ty quyết định: admin VẪN được thêm người dùng (chấp nhận rủi ro còn lại: admin có thể dò xem một e-mail có phải root không bằng cách thử thêm nó).
 Giảm thiểu, chỉ áp dụng khi người gọi `tao` là admin (root không đổi):
 - Mọi lý do từ chối trên đường này (e-mail của root, tài khoản Auth chưa có trong danh sách, hỏi quá quyền) trả MỘT câu trả lời duy nhất:
-  HTTP 403 "Không thể thêm tài khoản này. Kiểm tra lại email hoặc liên hệ quản trị cao nhất." Không còn phân biệt được "có trong Auth nhưng bị ẩn" với "bị từ chối".
+  HTTP 403 "Không thể thêm tài khoản này. Kiểm tra lại email hoặc liên hệ quản trị viên." Không còn phân biệt được "có trong Auth nhưng bị ẩn" với "bị từ chối".
   ("Người dùng đã tồn tại" cho một người đang hoạt động mà admin đọc được vẫn như cũ: nó không lộ root.)
 - Mỗi lần thêm bị từ chối được ghi vào `nhat_ky` (hanh_dong `nguoi_dung_tao_bi_tu_choi`, doi_tuong = e-mail đã gõ, email = admin,
   chi_tiet `{ ly_do_noi_bo }`) bằng khóa service-role; chỉ root đọc được. Không ghi được nhật ký thì function báo lỗi 500 (không trả lời "từ chối" mà không ghi dấu vết): cần `013b` đã chạy.

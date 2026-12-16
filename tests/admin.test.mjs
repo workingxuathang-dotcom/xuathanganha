@@ -120,6 +120,7 @@ for (const role of ['root', 'admin', 'user']) {
   // Changed on purpose: Nhật ký hoạt động is for root only (an admin sees Quản trị > Người dùng, not the log)
   ok(`${role}: admin entries: Quản trị and Người dùng ${staff ? 'visible' : 'hidden'}, Nhật ký hoạt động ${role === 'root' ? 'visible' : 'hidden'}`,
     (await ev(`[...document.querySelectorAll('[data-roles]')].every(e=>e.hidden===!e.dataset.roles.split(',').includes(${J(role)}))`)) && (await visible('#tab-nguoidung')) === staff && (await visible('#tab-nhatky')) === (role === 'root'));
+  ok(`${role}: Luồng công việc is in the menu for every role`, (await visible('#tab-luongcv')) === true);
   ok(`${role}: no blocking screen, app usable`, !(await gateShown()) && (await ev(`!document.getElementById('app').inert`)));
   const g = await ghi();
   ok(`${role}: dang_nhap reported once, all three arguments`, g.length === 1 && J(g[0]) === J({ p_hanh_dong: 'dang_nhap', p_doi_tuong: null, p_chi_tiet: null }), g);

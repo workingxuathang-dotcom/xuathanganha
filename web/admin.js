@@ -34,7 +34,7 @@ function h(tag, attrs, ...kids) {
 const focusEl = el => { if (el && el.focus) el.focus(); };
 const refit = () => { if (typeof fitTable === 'function') fitTable(); };
 const bad = msg => Object.assign(new Error(msg), { vi: true });
-const CODE_MSG = { ND001: 'Không thể tự đổi vai trò hoặc khóa chính mình.', ND002: 'Không thể hạ quyền hoặc khóa root cuối cùng.', 54000: 'Quá nhiều thao tác, thử lại sau 1 phút.',
+const CODE_MSG = { ND001: 'Không thể tự đổi vai trò hoặc khóa chính mình.', ND002: 'Không thể hạ quyền hoặc khóa tài khoản này.', 54000: 'Quá nhiều thao tác, thử lại sau 1 phút.',
   KP001: 'Dữ liệu vừa thay đổi, có xung đột mới. Hủy rồi mở lại để xem.', KP002: 'Thao tác này đã được khôi phục rồi.', KP003: 'Không khôi phục được vì dữ liệu hiện tại không cho phép.' };
 // The server's own rule messages are Vietnamese: show them whole. Anything else goes through viErr.
 const admErr = e => e && e.message && (e.vi || /[^\x00-\x7F]/.test(e.message)) ? e.message : e && CODE_MSG[e.code] || viErr(e);
@@ -274,7 +274,7 @@ function renderUsers() {
   $(U + ' tbody').replaceChildren(...rows.map(u => {
     const r = rights(u), btn = (act, label) => h('button', { class: 'btn sm', type: 'button', 'data-act': act, 'data-email': u.email, 'aria-label': label + ' ' + shortId(u.email) }, label);
     const acts = r.manage ? h('div', { class: 'adm-acts' }, r.edit && btn('edit', 'Sửa'), r.lock && btn('lock', u.active ? 'Khóa' : 'Mở khóa'), r.pw && btn('pw', 'Đặt lại mật khẩu'))
-      : h('span', { class: 'adm-why muted' }, r.self ? 'Tài khoản của bạn' : 'Chỉ root quản lý được');
+      : h('span', { class: 'adm-why muted' }, r.self ? 'Tài khoản của bạn' : 'Bạn không có quyền quản lý tài khoản này');
     return h('tr', { 'data-email': u.email, class: u.active ? null : 'adm-locked' },
       h('td', { class: 'act' }, acts),
       h('td', null, shortId(u.email), r.self && h('span', { class: 'adm-self' }, ' (bạn)')),

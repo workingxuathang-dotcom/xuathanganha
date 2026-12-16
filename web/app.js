@@ -116,7 +116,7 @@ function showTab(tab) {
 
 // The screen's scroll box (a list table, the dashboard, a print preview) is sized to the window, so the page itself never scrolls.
 function fitTable() {
-  const w = $$('.panel:not([hidden]) :is(.table-wrap:not(.dash .table-wrap), .dash, .sheet-wrap)').find(e => e.offsetParent);
+  const w = $$('.panel:not([hidden]) :is(.table-wrap:not(.dash .table-wrap), .dash, .sheet-wrap, .flow-wrap)').find(e => e.offsetParent);
   if (w) w.style.maxHeight = Math.max(0, innerHeight - w.getBoundingClientRect().top - 16) + 'px'; // CSS min-height is the floor
 }
 addEventListener('resize', fitTable);
@@ -136,6 +136,7 @@ const ICON = { // 24 x 24 line icons in currentColor
   phieu: '<path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><path d="M7 14h10v6H7z"/>',
   bangke: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9h16M4 14h16M10 9v11"/>',
   baocao: '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>',
+  luongcv: '<rect x="3" y="4" width="7" height="5" rx="1"/><rect x="14" y="15" width="7" height="5" rx="1"/><path d="M6.5 9v3h11v3"/>', // a flow: box, step, box
   quanTri: '<path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/>', // shield
   nguoidung: '<circle cx="9" cy="8" r="3"/><path d="M3 19c.5-3.3 3-5 6-5s5.5 1.7 6 5M16 5.5a3 3 0 0 1 0 5.5M18 14.3c1.6.6 2.7 2.2 3 4.7"/>',
   nhatky: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
@@ -150,7 +151,9 @@ const MODULES = [
   { id: 'menu', line: true, groups: [{ items: [{ tab: 'lsx', label: 'Lệnh SX' }, { tab: 'bg', label: 'Bàn giao' }, { tab: 'xk', label: 'Xuất kho' },
     // hidden: registered (print.js opens them) but not in the menu; they are opened from icons in the Xuất kho table. Not part of a line.
     { tab: 'phieu', label: 'In phiếu XK', hidden: true, mod: 'Cấu kiện', line: false }, { tab: 'bangke', label: 'In bảng kê', hidden: true, mod: 'Cấu kiện', line: false },
-    { tab: 'baocao', label: 'Báo cáo' }] }] },
+    { tab: 'baocao', label: 'Báo cáo' },
+    // a static page (the work-flow diagram): no data, so no line placeholder (line: false) and the breadcrumb names the current line
+    { tab: 'luongcv', label: 'Luồng công việc', line: false }] }] },
   // Admin screens: a collapsible card, hidden until admin.js learns the caller's role (it un-hides [data-roles] entries the role is in)
   { id: 'quanTri', label: 'Quản trị', roles: ['root', 'admin'], groups: [{ items: [{ tab: 'nguoidung', label: 'Người dùng' }, { tab: 'nhatky', label: 'Nhật ký hoạt động', roles: ADM_ROLES.nhatky }] }] } // the log: root only (ADM_ROLES is set in admin.js)
 ];

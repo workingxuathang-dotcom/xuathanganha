@@ -25,7 +25,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45'; // minor version 
 
 const ROLES = ['root', 'admin', 'user'];
 // 'tao' by an admin: the one answer for every refusal (it must not tell "hidden root" from "unlisted Auth account" from "refused").
-const REFUSED = 'Không thể thêm tài khoản này. Kiểm tra lại email hoặc liên hệ quản trị cao nhất.';
+const REFUSED = 'Không thể thêm tài khoản này. Kiểm tra lại email hoặc liên hệ quản trị viên.';
 const REFUSED_ACTION = 'nguoi_dung_tao_bi_tu_choi'; // nhat_ky.hanh_dong of a refused add by an admin (013b grants service_role insert / select)
 const MAX_REFUSED = 10; // per admin per hour
 // A login name (tên đăng nhập) without a real e-mail arrives from the web app as name@kho.local (LOGIN_DOMAIN in web/core.js): it is an

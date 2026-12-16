@@ -142,6 +142,8 @@ body {
 
 /* the placeholder of a product line without data (Thép cắt): one shared panel */
 .ph-box { max-width: 36rem; margin: .5rem 0; padding: 1.1rem 1.4rem 1.3rem; border: 1px solid var(--glass-line); border-radius: 20px; background: var(--glass); box-shadow: var(--shadow-soft); color: var(--ink); }
+.flow-wrap { height: 100vh; min-height: 20rem; border: 1px solid var(--glass-line); border-radius: 12px; overflow: hidden; background: #fff; } /* max-height from fitTable() */
+.flow-wrap iframe { display: block; width: 100%; height: 100%; border: 0; }
 .ph-box h2 { margin: 0 0 .4rem; font-size: 1.25rem; }
 .ph-box p { margin: 0 0 1rem; line-height: 1.5; }
 body.line-ph .topbar .so { display: none; }

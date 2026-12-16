@@ -35,7 +35,7 @@ await ev(`showTab('lsx')`); await idle();
 
 // ----- structure, from MODULES -----
 const nav = () => ev(`[...document.querySelectorAll('.side-nav :is(.mod-name,.grp,.sep,.nav-item)')].map(e=>e.classList.contains('sep')?'---':e.className.split(' ')[0]+':'+e.textContent)`);
-ok('sidebar from MODULES: the menu (Lệnh SX, Bàn giao, Xuất kho, Báo cáo; no group headings, no separator) with the print entries (In phiếu XK, In bảng kê) registered between Xuất kho and Báo cáo but hidden, Quản trị (Người dùng, Nhật ký hoạt động; hidden until a role is known); no "Sắp có" item', JSON.stringify(await nav()) === JSON.stringify(['nav-item:Lệnh SX', 'nav-item:Bàn giao', 'nav-item:Xuất kho', 'nav-item:In phiếu XK', 'nav-item:In bảng kê', 'nav-item:Báo cáo', 'mod-name:Quản trị', 'nav-item:Người dùng', 'nav-item:Nhật ký hoạt động']) &&
+ok('sidebar from MODULES: the menu (Lệnh SX, Bàn giao, Xuất kho, Báo cáo, Luồng công việc last; no group headings, no separator) with the print entries (In phiếu XK, In bảng kê) registered between Xuất kho and Báo cáo but hidden, Quản trị (Người dùng, Nhật ký hoạt động; hidden until a role is known); no "Sắp có" item', JSON.stringify(await nav()) === JSON.stringify(['nav-item:Lệnh SX', 'nav-item:Bàn giao', 'nav-item:Xuất kho', 'nav-item:In phiếu XK', 'nav-item:In bảng kê', 'nav-item:Báo cáo', 'nav-item:Luồng công việc', 'mod-name:Quản trị', 'nav-item:Người dùng', 'nav-item:Nhật ký hoạt động']) &&
   await ev(`Array.isArray(MODULES)&&MODULES.length===2&&MODULES[0].groups[0].items.filter(i=>i.hidden).map(i=>i.tab).join()==='phieu,bangke'&&MODULES[1].roles.join()==='root,admin'&&Array.isArray(LINES)&&LINES.map(l=>l.id).join()==='ck,tc'&&LINES.every(l=>l.label&&l.icon&&Array.isArray(l.loai))&&LINES[0].ready===true&&LINES[1].ready===false&&document.querySelectorAll('.nav-item').length===MODULES.reduce((s,m)=>s+m.groups.reduce((s,g)=>s+g.items.length,0),0)&&[...document.querySelectorAll('[data-roles]')].every(e=>e.hidden)&&!document.querySelector('.grp,.sep,.soon,.badge')`), await nav());
 ok('the print entries are hidden from the menu (not displayed, not focusable) but stay registered: #tab-phieu / #tab-bangke exist with their panels', await ev(`['phieu','bangke'].every(t=>{const b=document.getElementById('tab-'+t);return b&&!b.offsetParent&&b.closest('li[hidden]')&&document.getElementById('panel-'+t)&&b.getAttribute('aria-controls')==='panel-'+t})&&NAV.phieu.mod==='Cấu kiện'`));
 ok('brand "Kho TP-BTP" in the sidebar and the page title; old tab bar gone', (await ev(`document.title`)) === 'Kho TP-BTP' && (await ev(`document.querySelector('.side .brand').textContent`)) === 'Kho TP-BTP' && (await ev(`!document.querySelector('.tabs,[role=tab],[role=tablist]')`)));
@@ -45,7 +45,7 @@ const sw = () => ev(`[...document.querySelectorAll('#linesw .line-opt')].map(b=>
 ok('switcher: a labelled radio group, first in the sidebar nav area, "Cấu kiện" chosen by default (state.line, body[data-line], sessionStorage), roving tabindex', await ev(`(()=>{const g=document.getElementById('linesw'),r=[...g.querySelectorAll('[role=radio]')];return g.getAttribute('role')==='radiogroup'&&g.getAttribute('aria-label')==='Dòng sản phẩm'&&r.map(b=>b.textContent).join()==='Cấu kiện,Thép cắt'&&r.every(b=>b.tagName==='BUTTON'&&b.getAttribute('aria-label')===b.textContent&&b.title===b.textContent)&&state.line==='ck'&&document.body.dataset.line==='ck'&&sessionStorage.getItem('line')==='ck'&&localStorage.getItem('line')===null&&g.nextElementSibling.matches('.side-nav')&&g.previousElementSibling.matches('.side-head')})()`) && JSON.stringify(await sw()) === JSON.stringify(['ck:true:0', 'tc:false:-1']), await sw());
 ok('switcher: the Cấu kiện screens show (no placeholder), the placeholder panel exists and is hidden', await ev(`document.getElementById('panel-tc').hidden&&!document.getElementById('panel-lsx').hidden&&!document.body.classList.contains('line-ph')`));
 // ----- switching -----
-for (const [t, label] of [['bg', 'Bàn giao'], ['xk', 'Xuất kho'], ['phieu', 'In phiếu XK'], ['bangke', 'In bảng kê'], ['baocao', 'Báo cáo'], ['lsx', 'Lệnh SX']]) {
+for (const [t, label] of [['bg', 'Bàn giao'], ['xk', 'Xuất kho'], ['phieu', 'In phiếu XK'], ['bangke', 'In bảng kê'], ['baocao', 'Báo cáo'], ['luongcv', 'Luồng công việc'], ['lsx', 'Lệnh SX']]) {
   await click('#tab-' + t); await idle();
   ok(`click "${label}": its panel only, aria-current=page on it only, breadcrumb "Cấu kiện › ${label}"`, await ev(`state.tab==='${t}'&&[...document.querySelectorAll('.panel')].every(p=>p.hidden===(p.id!=='panel-${t}'))&&
     [...document.querySelectorAll('.nav-item')].every(b=>(b.getAttribute('aria-current')==='page')===(b.id==='tab-${t}'))&&document.getElementById('panel-${t}').getAttribute('aria-labelledby')==='tab-${t}'`) &&
@@ -65,13 +65,23 @@ ok('header sổ still hidden on Báo cáo, shown elsewhere', (await ev(`getCompu
 await shot('80-sidebar-baocao.png');
 await click('#tab-lsx'); await idle();
 ok('...and shown on Lệnh SX', (await ev(`getComputedStyle(document.querySelector('.topbar .so')).display`)) !== 'none');
+// ----- Luồng công việc: a static page in an iframe, no data access, on both lines -----
+await click('#tab-baocao'); await idle();
+const q1 = await ev(`qlog.length+'|'+rpcLog.length`);
+await click('#tab-luongcv'); await idle();
+ok('Luồng công việc: the last item of the main menu (after Báo cáo, before Quản trị), a normal visible item for every role (no data-roles)', await ev(`(()=>{const t=[...document.querySelectorAll('.side-nav .nav-item')],i=t.findIndex(x=>x.id==='tab-luongcv'),b=t[i];return i>0&&t[i-1].id==='tab-baocao'&&t[i+1].id==='tab-nguoidung'&&b.textContent==='Luồng công việc'&&b.title==='Luồng công việc'&&b.getAttribute('aria-controls')==='panel-luongcv'&&!!b.querySelector('svg[aria-hidden=true]')&&!!b.offsetParent&&!b.closest('[data-roles],[hidden]')&&!NAV.luongcv.roles})()`));
+ok('Luồng công việc: only its panel shows, aria-current on its item only, breadcrumb "Cấu kiện › Luồng công việc"', await ev(`state.tab==='luongcv'&&[...document.querySelectorAll('.panel')].every(p=>p.hidden===(p.id!=='panel-luongcv'))&&[...document.querySelectorAll('.nav-item')].every(b=>(b.getAttribute('aria-current')==='page')===(b.id==='tab-luongcv'))&&document.getElementById('panel-luongcv').getAttribute('aria-labelledby')==='tab-luongcv'`) && (await ev(`document.getElementById('crumb').textContent`)) === 'Cấu kiện › Luồng công việc');
+ok('Luồng công việc: the panel holds one iframe, titled, lazy, relative src ending luong-cong-viec.html (no domain), filling the panel height without a page scrollbar', await ev(`(()=>{const f=document.querySelectorAll('#panel-luongcv iframe');if(f.length!==1)return false;const e=f[0],r=e.getBoundingClientRect(),p=document.getElementById('panel-luongcv').getBoundingClientRect();return e.title==='Luồng công việc'&&e.getAttribute('loading')==='lazy'&&e.getAttribute('src')==='luong-cong-viec.html'&&r.height>300&&r.bottom<=innerHeight&&p.bottom<=innerHeight+1&&r.width>=p.width-40})()`) && await noScroll(), await ev(`(()=>{const e=document.querySelector('#panel-luongcv iframe');return e&&e.getBoundingClientRect().toJSON()})()`));
+ok('Luồng công việc: opening it makes no database call (no query, no rpc)', (await ev(`qlog.length+'|'+rpcLog.length`)) === q1, [q1, await ev(`qlog.slice(-3)`)]);
+await click('#tab-lsx'); await idle();
+
 // ----- Thép cắt: the same menu on a placeholder, no data access -----
 await ev(`window.lineSeen=[];HOOKS.line.push(l=>lineSeen.push(l))`);
 const q0 = await ev(`qlog.length+'|'+rpcLog.length`);
 await click('#linesw [data-line=tc]'); await idle();
 ok('Thép cắt: chosen (aria-checked, state.line, body[data-line], sessionStorage, --line-name), hook runHooks(\'line\') ran once with "tc"', JSON.stringify(await sw()) === JSON.stringify(['ck:false:-1', 'tc:true:0']) && await ev(`state.line==='tc'&&document.body.dataset.line==='tc'&&sessionStorage.getItem('line')==='tc'&&getComputedStyle(document.body).getPropertyValue('--line-name').trim()==='"Thép cắt"'&&lineSeen.join()==='tc'`), await sw());
 ok('Thép cắt: only the shared placeholder panel shows, headed "Thép cắt: chưa có dữ liệu", with a note naming the screen; no table, no fake data', await ev(`[...document.querySelectorAll('.panel')].every(p=>p.hidden===(p.id!=='panel-tc'))&&document.getElementById('tc-title').textContent==='Thép cắt: chưa có dữ liệu'&&/Lệnh SX/.test(document.getElementById('tc-note').textContent)&&/chưa được tạo/.test(document.getElementById('tc-note').textContent)&&!document.querySelector('#panel-tc table')&&document.getElementById('panel-tc').getAttribute('aria-labelledby')==='tc-title'`));
-ok('Thép cắt: the same four menu items, Lệnh SX still current, breadcrumb "Thép cắt › Lệnh SX", the sổ selector hidden', JSON.stringify(await nav()) === JSON.stringify(['nav-item:Lệnh SX', 'nav-item:Bàn giao', 'nav-item:Xuất kho', 'nav-item:In phiếu XK', 'nav-item:In bảng kê', 'nav-item:Báo cáo', 'mod-name:Quản trị', 'nav-item:Người dùng', 'nav-item:Nhật ký hoạt động']) && (await ev(`document.getElementById('tab-lsx').getAttribute('aria-current')`)) === 'page' && (await ev(`document.getElementById('crumb').textContent`)) === 'Thép cắt › Lệnh SX' && (await ev(`getComputedStyle(document.querySelector('.topbar .so')).display`)) === 'none');
+ok('Thép cắt: the same menu items, Lệnh SX still current, breadcrumb "Thép cắt › Lệnh SX", the sổ selector hidden', JSON.stringify(await nav()) === JSON.stringify(['nav-item:Lệnh SX', 'nav-item:Bàn giao', 'nav-item:Xuất kho', 'nav-item:In phiếu XK', 'nav-item:In bảng kê', 'nav-item:Báo cáo', 'nav-item:Luồng công việc', 'mod-name:Quản trị', 'nav-item:Người dùng', 'nav-item:Nhật ký hoạt động']) && (await ev(`document.getElementById('tab-lsx').getAttribute('aria-current')`)) === 'page' && (await ev(`document.getElementById('crumb').textContent`)) === 'Thép cắt › Lệnh SX' && (await ev(`getComputedStyle(document.querySelector('.topbar .so')).display`)) === 'none');
 for (const [t, label] of [['bg', 'Bàn giao'], ['xk', 'Xuất kho'], ['baocao', 'Báo cáo']]) {
   await click('#tab-' + t); await idle();
   ok(`Thép cắt › ${label}: the placeholder again, with this screen's name`, await ev(`!document.getElementById('panel-tc').hidden&&['lsx','bg','xk','baocao'].every(x=>document.getElementById('panel-'+x).hidden)&&document.getElementById('tc-note').textContent.includes('"${label}"')&&document.getElementById('crumb').textContent==='Thép cắt › ${label}'`));
@@ -105,7 +115,7 @@ ok('ArrowDown moves focus to the next item (no switch yet)', (await active()) ==
 await key('Enter'); await idle();
 ok('Enter opens it', (await ev(`state.tab`)) === 'bg');
 await key('End');
-ok('End: the last visible entry (Báo cáo: the hidden print entries and the hidden Quản trị are skipped)', (await active()) === 'tab-baocao');
+ok('End: the last visible entry (Luồng công việc: the hidden print entries and the hidden Quản trị are skipped)', (await active()) === 'tab-luongcv');
 await key('ArrowDown');
 ok('ArrowDown wraps to the first item', (await active()) === 'tab-lsx');
 await key('ArrowUp'); await key('Home');
@@ -197,7 +207,7 @@ ok('expand again: 216px, remembered as expanded', (await sideW()) === 216 && (aw
 await ev(`document.querySelector('form[data-print=phieu] [name=key]').value='PXK-1'`); await ev(`showTab('phieu')`); await click('form[data-print=phieu] [type=submit]'); await idle();
 await ev(`document.querySelector('form[data-print=bangke] [name=key]').value='BK-1'`); await ev(`showTab('bangke')`); await click('form[data-print=bangke] [type=submit]'); await idle();
 ok('phiếu and bảng kê loaded for the layout checks', await ev(`!!document.querySelector('#sheet-phieu .p-lines')&&!!document.querySelector('#sheet-bangke .bk')`));
-const TABS = ['lsx', 'bg', 'xk', 'phieu', 'bangke', 'baocao'];
+const TABS = ['lsx', 'bg', 'xk', 'phieu', 'bangke', 'baocao', 'luongcv'];
 for (const [w, h, mob] of [[1366, 768], [1366, 657], [1280, 609], [390, 780, true], [360, 640, true]]) {
   await vp(w, h, !!mob); await idle();
   const bad = [];
