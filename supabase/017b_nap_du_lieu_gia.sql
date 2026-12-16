@@ -8,7 +8,9 @@
 --   430 MB or more, so it ends below about 450 MB. Run it again and again until the result says DỪNG.
 -- WHILE THE FAKE ROWS EXIST: the Báo cáo numbers (tons, phiếu counts, charts) include them. Run it outside working hours and tell
 --   the staff, or use it only for your own measurements, then run 017c.
--- Inserts write no audit_log / nhat_ky rows (the audit trigger fires on update and delete only).
+-- AUDIT LOG: the audit_ins trigger (010) logs every INSERT, so it is switched off inside the DO block below and back on at its end
+-- (one transaction: an error rolls the switch back). Without this the fake rows also fill audit_log (360,000 rows, 221 MB, 16/12/2026).
+-- While a Run is in progress, saving in the app waits for it to finish.
 set statement_timeout = 0;
 
 do $$
@@ -16,6 +18,7 @@ declare
   batch constant int := 10000;
   start int;
 begin
+  alter table public.lenh_sx disable trigger audit_ins; alter table public.ban_giao disable trigger audit_ins; alter table public.xuat_kho disable trigger audit_ins;
   for i in 1..5 loop -- up to 5 batches per Run, and each one re-checks the size first
   if pg_database_size(current_database()) >= 430 * 1024 * 1024 then
     exit;
@@ -44,6 +47,7 @@ begin
     'Người lập ' || (n % 6), 'Thủ kho ' || (n % 4)
   from generate_series(start + 1, start + batch) n;
   end loop;
+  alter table public.lenh_sx enable trigger audit_ins; alter table public.ban_giao enable trigger audit_ins; alter table public.xuat_kho enable trigger audit_ins;
 end $$;
 
 analyze public.lenh_sx;
