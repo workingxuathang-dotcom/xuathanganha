@@ -282,7 +282,9 @@ ok('Tải lại asks the server again', (await nLog()) > n0 && (await count('.dk
 n0 = await nLog();
 await setVal('#bc-loai', 'DC'); await idle();
 got = sig(await sinceLog(n0));
-ok('one sổ (DC): every call p_loai DC (loại hình xuất once), only the donut by sổ still asks all three', JSON.stringify(got) === JSON.stringify(want('DC')), got);
+// the all-sổ donut and the DC loại hình xuất were fetched by the Tất cả load a moment ago: they come from memory (bcCache), not the server
+const fromMemory = x => x.startsWith('bc_xuat_theo_ngay {"p_loai":null') || x === 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: 'DC', p_tu: YS, p_den: YE, p_nhom: 'lhx' });
+ok('one sổ (DC): every call p_loai DC; what the Tất cả load already fetched (donut by sổ, DC loại hình xuất) is not asked again', JSON.stringify(got) === JSON.stringify(want('DC').filter(x => !fromMemory(x))), got);
 h = await hero();
 ok('DC: hero = the DC year; nothing last year: "—" and "chưa có số liệu", never NaN / Infinity', h.big === tn(kl(YS, TODAY, 'DC')) + 'tấn' && h.pill === '— chưa có số liệu để so sánh' && h.vs === 'so với cùng kỳ 2025: chưa có số liệu' && !/NaN|Infinity/.test(await ev(`document.querySelector('${DSH}').textContent`)), h);
 sl = await slicesNow();

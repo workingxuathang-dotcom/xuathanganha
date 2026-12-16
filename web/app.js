@@ -36,7 +36,7 @@ function showApp(session) {
   const same = state.lastUser === session.user.id; // logged in again after the session expired: keep typed rows
   state.user = state.lastUser = session.user.id;
   $('#app').hidden = false;
-  if (!same) bc.stale = true; // another user: don't show the previous user's report
+  if (!same) bcStale(); // another user: don't show the previous user's report
   setLoai(state.loai, same);
   runHooks('login', session);
 }

@@ -1,7 +1,7 @@
 // Báo cáo reports: Tình hình, Xuất kho theo ngày, Danh sách phiếu, Theo tháng, KPI + charts, layouts (was harness10).
 import { openApp, ok, done, sleep } from './cdp.mjs';
 
-const FAKE = `window.rpcLog=[];window.cfg={delay:null,rpcErr:false,big:false,xnRev:false,xnEmpty:false};sessionStorage.removeItem('bc');
+const FAKE = `window.rpcLog=[];window.cfg={delay:null,rpcErr:false,big:false,xnRev:false,xnEmpty:false};sessionStorage.removeItem('bc');bcCache.ttl=0; // this file checks what each load asks and draws: no memory (speed.test.mjs covers the cache)
 const rowsFor=t=>Array.from({length:8},(_,i)=>({id:100-i,loai:'GCN',ma_stt:'T00'+(40-i),so_lenh_sx:'LSX-01',ten_ct:'Nhà xưởng',ma_ct:'CT-AH01',ten_mat_hang:'Bản mã',so_luong:12,trong_luong_rieng:94.2,tong_khoi_luong:1130.4,tham_chieu:'BK-12',so_pxk:'PXK-01',ngay_xk:'2026-12-01'}));
 // Mã STT rows; 'ct' and 'tong' are computed from them like 003_bao_cao.sql (filters per Mã STT first, then group by Mã CT).
 const STT=[...Array.from({length:123},(_,i)=>({ma_ct:'CT-0'+(1+i%3),ten_ct:'Nhà xưởng '+(1+i%3),hang_muc:'Kèo',ma_stt:'T'+String(i+1).padStart(4,'0'),ten_mat_hang:'Bản mã '+(i+1),quy_cach:'200*10',dvt:'Tấm',
@@ -59,9 +59,9 @@ const app = await openApp({ fake: FAKE });
 const { ev, key, type, click, mouse, copy, idle, waitFor, waitProgress, shot, noScroll } = app;
 await app.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); // the chart draw-in animation would skew every bar measurement
 // debounced search boxes (350 ms): wait until the report asked the server again
-const qInput = async (rep, v) => { const n = await ev(`rpcLog.length`);
+const qInput = async (rep, v) => { const n = await ev(`rpcLog.length`), same = await ev(`(bc['${rep}'].q||'')===${JSON.stringify(v)}`); // the same text again asks nothing (checked in speed.test.mjs)
   await ev(`(()=>{const i=document.querySelector('#panel-baocao [data-rep=${rep}] [name=q]');i.value=${JSON.stringify(v)};i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-  await waitFor(`rpcLog.length>${n}`); await idle(); };
+  if (same) await new Promise(r => setTimeout(r, 450)); else await waitFor(`rpcLog.length>${n}`); await idle(); };
 const typedQ = async t => { const n = await ev(`rpcLog.length`); await type(t); await waitFor(`rpcLog.length>${n}`); await idle(); };
 const X = '#panel-baocao';
 const DRAG = `(w=>w.scrollTop+','+w.scrollLeft)(document.querySelector('${X} .table-wrap'))+JSON.stringify(cellSel.b)`; // drag auto-scroll moves per animation frame: wait while it still moves

@@ -20,7 +20,7 @@ const collab = {
   TRACK_MS: 7500,     // presence is tracked at most this often
   HB_MS: 20000,       // a hold is re-announced this often while its holder works (receivers count down from the seconds left it carries)
   IDLE_MS: 600000,    // a Sửa lock with no activity for this long is released
-  REFRESH_MS: 800,    // debounce of the live refresh
+  REFRESH_MS: 3000,   // live refresh: events inside this window (it starts at the first one) become one reload
   SEL_MS: 150,        // my selection is sent at most this often
   FRESH_MS: 15000,    // a Số PXK the database just issued to me is held this long after the save
   fresh: new Map(),   // Số PXK -> ts: numbers issued to me
@@ -342,16 +342,18 @@ function cxOnAct(p) {
   cxPaint();
 }
 function cxOnDb(p) {
-  if (!p || typeof p !== 'object' || (p.loai != null && p.loai !== state.loai)) return;
-  clearTimeout(collab.dt);
-  collab.dt = setTimeout(cxRefresh, collab.REFRESH_MS);
+  if (!p || typeof p !== 'object') return;
+  bcStale(); // any change, any sổ: the remembered reports are out of date (they are fetched again when shown)
+  const so = state.tab === 'baocao' ? $('#bc-loai').value : state.loai; // the sổ the visible screen is about ('' = all)
+  if (p.loai != null && so && p.loai !== so) return;
+  if (!collab.dt) collab.dt = setTimeout(() => { collab.dt = null; cxRefresh(); }, collab.REFRESH_MS);
 }
 // Reload what is on screen. Rows being typed live outside the loaded rows (loadList keeps them); a Sửa dialog is left alone until it closes.
 function cxRefresh() {
-  if ($('#dlg').open || cellSel.drag) { collab.later = true; return; }
+  if ($('#dlg').open || cellSel.drag || document.visibilityState === 'hidden') { collab.later = true; for (const k in state.lists) state.lists[k].stale = true; bcStale(); return; } // a hidden browser tab reloads when it is shown again
   collab.later = false;
   for (const k in state.lists) state.lists[k].stale = true;
-  bc.stale = true;
+  bcStale();
   const key = state.tab, before = VIEWS[key] ? new Map(state.lists[key].rows.map(r => [String(r.id), String(r.version)])) : null;
   if (before) loadList(key).then(() => cxFlash(key, before));
   else if (key === 'baocao') loadBc();
@@ -405,6 +407,11 @@ function cxEnsureUi() {
   for (const ev of ['keydown', 'click', 'input']) document.addEventListener(ev, () => setTimeout(cxAFSoon, 0)); // rows opened, closed or moved
   addEventListener('resize', cxPaint);
   addEventListener('pagehide', collabRelease);
+  document.addEventListener('visibilitychange', () => { // back from a hidden tab: catch up on what was held back
+    if (document.visibilityState !== 'visible' || !collab.on) return;
+    if (collab.later) cxRefresh();
+    cxSelSend(); cxAFSend();
+  });
   setInterval(collab.sweep, 15000);
 }
 
@@ -580,6 +587,7 @@ function cxMySel() {
 }
 function cxSelSend() {
   clearTimeout(collab.selT); collab.selT = null;
+  if (document.visibilityState === 'hidden' && !collab.bye) return; // nobody is looking: the outline is sent when the tab is shown again
   collab.lastSel = collab.now();
   const p = { id: collab.id, tab: null, loai: state.loai, rid: null, c: null, ...cxMySel() }, s = JSON.stringify(p);
   if (s === collab.lastFocus) return;
@@ -595,6 +603,7 @@ function cxMyAF() {
 }
 function cxAFSend() {
   clearTimeout(collab.afT); collab.afT = null;
+  if (document.visibilityState === 'hidden' && !collab.bye) return;
   collab.lastAF = collab.now();
   const p = { id: collab.id, tab: null, loai: state.loai, ri: null, c: null, ...cxMyAF() }, s = JSON.stringify(p);
   if (s === collab.lastAFs) return;
@@ -719,6 +728,7 @@ function cxStart(session) {
 }
 function cxStop() {
   collabRelease();
+  collab.bye = true; // the goodbyes below go out even from a hidden tab
   collab.lastFocus = ''; collab.lastAFs = ''; collab.on = true; cxSelSend(); // tell the others my selection is gone
   collab.lastAFs = 'x'; cxAFSend(); // ...and my add-row cell
   for (const k of collab.amine.keys()) cxSend('act', { id: collab.id, email: collab.email, tab: k, n: 0, left: 0 });
@@ -728,8 +738,9 @@ function cxStop() {
   for (const k of collab.pmine.keys()) cxSend('plock', { id: collab.id, email: collab.email, pxk: k, on: false });
   collab.pmine = new Map(); collab.fresh = new Map(); collab.snapSig = {}; collab.cdirty.clear(); clearTimeout(collab.cT); collab.cT = null;
   collab.on = false; collab.synced = false; collab.role = null; // (after the goodbyes above: they need the role to be sent the right way)
+  collab.bye = false;
   clearTimeout(collab.rt); collab.rt = null;
-  clearTimeout(collab.dt);
+  clearTimeout(collab.dt); collab.dt = null;
   cxDisconnect();
   collab.peers = new Map(); collab.locks = new Map(); collab.plocks = new Map(); collab.acts = new Map(); collab.res = new Map(); collab.focus = new Map(); collab.afocus = new Map(); collab.cells = new Map(); collab.snapSig = {};
   cxPaint();

@@ -86,6 +86,13 @@ create index on public.xuat_kho (loai, ma_stt);
 create index on public.xuat_kho (loai, so_pxk);
 create index on public.xuat_kho (loai, tham_chieu);
 
+-- 016 (speed, see 016_toc_do.sql): Báo cáo date filters, the Mã CT drill-down, and the list screens (order by id within a sổ + page count)
+create index if not exists xuat_kho_ngay_xk_loai_idx on public.xuat_kho (ngay_xk, loai);
+create index if not exists lenh_sx_ma_ct_idx         on public.lenh_sx  (ma_ct);
+create index if not exists lenh_sx_loai_id_idx       on public.lenh_sx  (loai, id);
+create index if not exists ban_giao_loai_id_idx      on public.ban_giao (loai, id);
+create index if not exists xuat_kho_loai_id_idx      on public.xuat_kho (loai, id);
+
 -- Views: sheet rows with the looked-up columns, like the Excel formulas.
 create view public.v_ban_giao with (security_invoker = on) as
 select b.*, l.so_lenh_sx, l.so_lan_ban_hanh, l.ma_ct, l.ten_ct, l.hang_muc, l.don_vi_gia_cong,

@@ -183,7 +183,7 @@ ok('Sửa when the update changes no row: error, no "Đã lưu thay đổi", lis
 await ev(`cfg.upd=null;document.getElementById('dlg').close()`);
 
 // ===== Báo cáo date filters =====
-await ev(`bc.rep='xn';document.querySelector('${X} input[name=bc][value=xn]').checked=true;showRep();showTab('baocao')`); await idle();
+await ev(`bcCache.ttl=0;bc.rep='xn';document.querySelector('${X} input[name=bc][value=xn]').checked=true;showRep();showTab('baocao')`); await idle(); // ttl 0: this part checks what each filter sends, not the memory (speed.test.mjs)
 const setBc = (n, v) => ev(`(e=>{e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('${X} [data-rep=xn] [name=${n}]'))`);
 ok('Báo cáo date filters are dd/mm/yyyy text boxes', await ev(`(i=>i.type==='text'&&i.value==='01/12/2026')(document.querySelector('${X} [data-rep=xn] [name=tu]'))`));
 await setBc('tu', '01/11/2026'); await idle();

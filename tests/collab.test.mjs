@@ -182,12 +182,12 @@ await ev(`qlog.length=0;ver='B';for(let i=0;i<5;i++)rt.bcast('db',{t:'lenh_sx',o
 await waitFor(`${row(12)}.cells[1].textContent==='B12'`);
 await idle();
 ok('db event for this sổ: visible list reloaded, once for a burst of 5 events', (await ev(`qlog.filter(x=>x.startsWith('lenh_sx:')||x.startsWith('v_')).length`)) === 1, await ev(`qlog`));
-await ev(`qlog.length=0;ver='C';rt.bcast('db',{t:'lenh_sx',op:'UPDATE',loai:'XCT'})`); await sleep(1500); await idle();
+await ev(`qlog.length=0;ver='C';rt.bcast('db',{t:'lenh_sx',op:'UPDATE',loai:'XCT'})`); await sleep(3500); await idle();
 ok('db event for another sổ: no reload', (await ev(`qlog.length`)) === 0 && (await ev(`${row(12)}.cells[1].textContent`)) === 'B12');
 await ev(`addRow('lsx');(i=>{i.value='SECRET-TYPING';i.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('#panel-lsx tr.addrow [name=ma_stt]'));ver='D';rt.bcast('db',{t:'lenh_sx',op:'INSERT',loai:'GCN'})`);
 await waitFor(`${row(12)}.cells[1].textContent==='D12'`);
 ok('live refresh keeps the rows being typed', (await ev(`document.querySelector('#panel-lsx tr.addrow [name=ma_stt]').value`)) === 'SECRET-TYPING');
-await ev(`qlog.length=0;ver='E';openForm('lsx',state.lists.lsx.rows[0]);rt.bcast('db',{t:'lenh_sx',op:'UPDATE',loai:'GCN'})`); await sleep(1500); await idle();
+await ev(`qlog.length=0;ver='E';openForm('lsx',state.lists.lsx.rows[0]);rt.bcast('db',{t:'lenh_sx',op:'UPDATE',loai:'GCN'})`); await sleep(3500); await idle();
 ok('live refresh waits while a Sửa dialog is open', (await ev(`qlog.length`)) === 0);
 await ev(`document.getElementById('dlg').close()`);
 await waitFor(`${row(12)}.cells[1].textContent==='E12'`);

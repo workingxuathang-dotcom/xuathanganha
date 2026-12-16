@@ -90,9 +90,9 @@ function buildList(key) {
   let timer;
   $('input[type=search]', p).addEventListener('input', e => {
     clearTimeout(timer);
-    timer = setTimeout(() => { s.q = e.target.value.trim(); s.page = 0; loadList(key); }, 350);
+    timer = setTimeout(() => { const v = e.target.value.trim(); if (v === s.q) return; s.q = v; s.page = 0; loadList(key); }, 350); // the same text: nothing to ask
   });
-  wirePager(p, s, () => loadList(key));
+  wirePager(p, s, () => loadList(key, true));
   p.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
@@ -101,8 +101,8 @@ function buildList(key) {
     else if (act === 'saveall') saveAll(key);
     else if (act === 'cancelall') cancelAll(key);
     else if (act === 'bulk') openBulk();
-    else if (act === 'prev') { s.page--; loadList(key); }
-    else if (act === 'next') { s.page++; loadList(key); }
+    else if (act === 'prev') { s.page--; loadList(key, true); }
+    else if (act === 'next') { s.page++; loadList(key, true); }
     else if (act === 'edit') openForm(key, row);
     else if (act === 'del') delRow(key, row);
     else if (act === 'pbk') openBangKe(row.tham_chieu, row.loai || state.loai, b);
@@ -111,13 +111,15 @@ function buildList(key) {
   wireAddRows(key);
 }
 
-async function loadList(key) {
+async function loadList(key, keep) { // keep: a pager step, so the row count of the same list is still right
   const v = VIEWS[key], s = state.lists[key], p = $('#panel-' + key), st = $('.status', p);
   const req = ++s.req;
   s.stale = false;
   st.className = 'status';
   st.textContent = 'Đang tải…';
-  let q = db.from(v.view).select('*', { count: 'exact' }).eq('loai', state.loai);
+  // The exact count is asked on page 1, when the sổ or search changed, after any save or live refresh, and on the last page.
+  const ck = state.loai + '|' + s.q, exact = !(keep && s.page > 0 && s.page < Math.ceil(s.count / PAGE) - 1 && s.ck === ck);
+  let q = db.from(v.view).select('*', exact ? { count: 'exact' } : undefined).eq('loai', state.loai);
   if (s.q) {
     const pat = '"%' + s.q.replace(/["\\]/g, '') + '%"';
     q = q.or(v.search.map(k => k + '.ilike.' + pat).join(','));
@@ -135,7 +137,7 @@ async function loadList(key) {
     return;
   }
   s.rows = data;
-  s.count = count || 0;
+  if (exact) { s.count = count || 0; s.ck = ck; }
   const cols = v.cols.filter(x => x.list), tb = $('tbody', p);
   const adds = $$('tr.addrow', tb), had = adds.some(r => r.contains(document.activeElement)) && document.activeElement;
   tb.innerHTML = data.length ? data.map((r, i) =>
@@ -188,7 +190,7 @@ const listStatus = key => { const s = state.lists[key]; return s.count.toLocaleS
 // After any write, every list may be out of date (views join lenh_sx).
 function afterWrite(key) {
   for (const k in state.lists) state.lists[k].stale = true;
-  bc.stale = true;
+  bcStale();
   return loadList(key);
 }
 

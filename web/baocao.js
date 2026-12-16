@@ -36,10 +36,30 @@ const BC_ACT = { // the button column of a view
 const bc = { rep: BC_REPS[sessionStorage.getItem('bc')] ? sessionStorage.getItem('bc') : 'dash', req: 0, stale: true, rows: [], cols: [],
   th: { page: 0, count: 0 }, ph: { page: 0, count: 0 }, maCt: null };
 
+// ---------- result cache ----------
+// Every report call (one RPC with its arguments) is kept in memory for ttl ms and shared while it is still in flight, so going back to a
+// report, a Sổ switch or a year step asks the server only for what it has not got. Any database event, a save, "Tải lại" and a login
+// change call bcStale(): everything is dropped. p.at (ms) is when the data was fetched; a failed call is never kept.
+const bcCache = { m: new Map(), ttl: 300000 };
+function bcStale() { bc.stale = true; bcCache.m.clear(); bc.th.ck = bc.ph.ck = null; }
+function bcMemo(key, make) {
+  const e = bcCache.m.get(key);
+  if (e && Date.now() - e.at < bcCache.ttl) return e;
+  const p = make(), drop = () => { if (bcCache.m.get(key) === p) bcCache.m.delete(key); };
+  p.at = Date.now();
+  if (bcCache.m.size >= 40) bcCache.m.delete(bcCache.m.keys().next().value);
+  bcCache.m.set(key, p);
+  p.then(r => { if (r && r.error) drop(); }, drop);
+  return p;
+}
+HOOKS.logout.push(bcStale);
+const hhmm = ms => { const d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+
 function buildBc() {
   const p = $('#panel-baocao'), t = isoToday();
   const dates = (tu, den) => '<label class="f"><span>Từ ngày</span><input ' + IN_ATTRS.date + ' name="tu" value="' + vnDate(tu) + '"></label>' +
     '<label class="f"><span>Đến ngày</span><input ' + IN_ATTRS.date + ' name="den" value="' + vnDate(den) + '"></label>';
+  const reload = '<button class="btn" type="button" data-act="reload" title="Lấy lại số liệu mới nhất từ máy chủ">Tải lại</button>';
   const search = hint => '<label class="f search"><span>Tìm</span><input type="search" name="q" autocomplete="off" placeholder="' + hint + '"></label>';
   const gom = opts => '<label class="f"><span>Gom theo</span><select name="nhom">' +
     opts.map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('') + '</select></label>';
@@ -50,9 +70,9 @@ function buildBc() {
       (k === bc.rep ? ' checked' : '') + '><span>' + BC_REPS[k] + '</span></label>').join('') + '</fieldset>' +
     '<div class="toolbar" data-rep="th">' + gom([['ct', 'Công trình'], ['stt', 'Chi tiết Mã STT'], ['so', 'Sổ']]) +
       search('Mã CT, Tên CT, Hạng mục, Mã STT, Tên mặt hàng') + '<button class="btn chip" type="button" data-act="unct" title="Bỏ lọc công trình" hidden></button>' +
-      '<label class="chk"><input type="checkbox" name="con">Chỉ dòng còn hàng chưa xuất</label>' + PAGER + '</div>' +
-    '<div class="toolbar" data-rep="xn">' + dates(t.slice(0, 8) + '01', t) + gom([['ct', 'Công trình'], ['lhx', 'Loại hình xuất'], ['ngay', 'Ngày'], ['so', 'Sổ']]) + '</div>' +
-    '<div class="toolbar" data-rep="ph">' + dates('', '') + search('Số PXK, Tham chiếu, Mã CT, Tên CT') + PAGER + '</div>' +
+      '<label class="chk"><input type="checkbox" name="con">Chỉ dòng còn hàng chưa xuất</label>' + reload + PAGER + '</div>' +
+    '<div class="toolbar" data-rep="xn">' + dates(t.slice(0, 8) + '01', t) + gom([['ct', 'Công trình'], ['lhx', 'Loại hình xuất'], ['ngay', 'Ngày'], ['so', 'Sổ']]) + reload + '</div>' +
+    '<div class="toolbar" data-rep="ph">' + dates('', '') + search('Số PXK, Tham chiếu, Mã CT, Tên CT') + reload + PAGER + '</div>' +
     '<div class="toolbar" data-rep="dash"><div class="f"><label for="bc-dnam">Năm</label><div class="step">' +
       '<button class="btn" type="button" data-act="yr" data-d="-1" aria-label="Năm trước" title="Năm trước">‹</button>' +
       '<input id="bc-dnam" name="nam" type="number" min="1901" max="2999" step="1" inputmode="numeric" value="' + t.slice(0, 4) + '">' +
@@ -60,21 +80,21 @@ function buildBc() {
     '<div class="toolbar" data-rep="tm"><div class="f"><label for="bc-nam">Năm</label><div class="step">' +
       '<button class="btn" type="button" data-act="yr" data-d="-1" aria-label="Năm trước" title="Năm trước">‹</button>' +
       '<input id="bc-nam" name="nam" type="number" min="1900" max="2999" step="1" inputmode="numeric" value="' + t.slice(0, 4) + '">' +
-      '<button class="btn" type="button" data-act="yr" data-d="1" aria-label="Năm sau" title="Năm sau">›</button></div></div></div>' +
+      '<button class="btn" type="button" data-act="yr" data-d="1" aria-label="Năm sau" title="Năm sau">›</button></div></div>' + reload + '</div>' +
     '<p class="status" role="status"></p>' +
     '<div class="bc-body"><dl class="bc-kpi" hidden></dl><div class="bc-chart" aria-hidden="true" hidden></div>' +
       '<div class="table-wrap" tabindex="0" role="region"><table class="grid"><thead></thead><tbody></tbody><tfoot></tfoot></table></div></div>' +
     '<div class="dash" hidden></div>';
 
   const bar = rep => $('.toolbar[data-rep=' + rep + ']', p);
-  wirePager(bar('th'), bc.th, loadBc);
-  wirePager(bar('ph'), bc.ph, loadBc);
+  wirePager(bar('th'), bc.th, () => loadBc(true));
+  wirePager(bar('ph'), bc.ph, () => loadBc(true));
   let timer;
   p.addEventListener('input', e => {
     if (e.target.name !== 'q') return;
     const s = bc[bc.rep];
     clearTimeout(timer);
-    timer = setTimeout(() => { s.page = 0; loadBc(); }, 350);
+    timer = setTimeout(() => { const v = e.target.value.trim(); if (v === (s.q || '')) return; s.q = v; s.page = 0; loadBc(); }, 350); // the same text: nothing to ask
   });
   p.addEventListener('change', e => {
     const el = e.target;
@@ -90,10 +110,10 @@ function buildBc() {
     const b = e.target.closest('button[data-act], .hb [data-act]'); // a bar of the Tình hình chart = its "Chi tiết" (mouse only; the table has the buttons)
     if (!b) return;
     const act = b.dataset.act, s = bc[bc.rep], r = bc.rows[b.dataset.i], el = bar(bc.rep);
-    if (act === 'prev') { s.page--; loadBc(); }
-    else if (act === 'next') { s.page++; loadBc(); }
+    if (act === 'prev') { s.page--; loadBc(true); }
+    else if (act === 'next') { s.page++; loadBc(true); }
     else if (act === 'yr') { const y = $('[name=nam]', el); y.value = (Math.round(Number(y.value)) || new Date().getFullYear()) + Number(b.dataset.d); loadBc(); }
-    else if (act === 'reload') loadBc();
+    else if (act === 'reload') { bcStale(); loadBc(); }
     else if (act === 'ct') { // drill down to the Mã STT of exactly this Mã CT (Tìm is a substring search, so it is not used)
       if (bc.rep !== 'th') { // from Tổng quan: open Tình hình, same Sổ filter
         bc.rep = 'th'; sessionStorage.setItem('bc', 'th'); $('input[name=bc][value=th]', p).checked = true; showRep();
@@ -141,13 +161,18 @@ function clearBc(el) {
   if (s) { s.page = 0; s.count = 0; showPager(el, s); }
 }
 
-async function loadBc() {
+async function loadBc(keep) { // keep: a pager step, the row count of the same list is still right
   const p = $('#panel-baocao'), st = $('.status', p), rep = bc.rep, el = $('.toolbar[data-rep=' + rep + ']', p);
   const val = n => $('[name=' + n + ']', el).value.trim(), loai = $('#bc-loai', p).value || null, req = ++bc.req; // null = all sổ
   bc.stale = false;
   const bad = msg => { st.className = 'status error'; st.textContent = msg; clearBc(el); };
-  const all = (f, a) => fetchAll(() => db.rpc(f, a)).then(data => ({ data }));
-  const page = (f, a, s) => db.rpc(f, a, { count: 'exact' }).range(s.page * PAGE, s.page * PAGE + PAGE - 1);
+  const all = (f, a) => bcMemo(f + JSON.stringify(a), () => fetchAll(() => db.rpc(f, a)).then(data => ({ data })));
+  // The exact count is asked on page 1, when the list changed and on the last page; a pager step reuses the last one (s.ck says which list it is for).
+  const page = (f, a, s) => {
+    const k = f + JSON.stringify(a), pages = Math.ceil(s.count / PAGE), exact = !(keep && s.page > 0 && s.page < pages - 1 && s.ck === k);
+    s.next = exact ? k : null; // becomes s.ck when this call gives a count
+    return bcMemo(k + '#' + s.page + exact, () => Promise.resolve(db.rpc(f, a, exact ? { count: 'exact' } : undefined).range(s.page * PAGE, s.page * PAGE + PAGE - 1)));
+  };
   const q = rep === 'th' || rep === 'ph' ? val('q') : '';
   const dated = rep === 'xn' || rep === 'ph';
   const day = n => { const s = dated ? val(n) : ''; return s ? parseVnDate(s) || undefined : null; }; // empty = no limit, undefined = unreadable
@@ -179,7 +204,7 @@ async function loadBc() {
     }
     $('.pager', el).hidden = view !== 'stt';
     if (view !== 'stt') call = all('bc_tinh_hinh', a);
-    else { pg = bc.th; call = page('bc_tinh_hinh', a, pg); tong = db.rpc('bc_tinh_hinh', { ...a, p_nhom: 'tong' }); }
+    else { pg = bc.th; call = page('bc_tinh_hinh', a, pg); tong = bcMemo('tong' + JSON.stringify(a), () => Promise.resolve(db.rpc('bc_tinh_hinh', { ...a, p_nhom: 'tong' }))); }
   } else if (rep === 'xn') {
     view = 'xn_' + val('nhom');
     call = all('bc_xuat_theo_ngay', { p_loai: loai, p_tu: tu, p_den: den, p_nhom: val('nhom') });
@@ -208,11 +233,13 @@ async function loadBc() {
   // Numbers may arrive as strings: make them numbers once, for the totals, the chart and a raw copy ("1130.4").
   [...rows, tot || {}].forEach(o => cols.forEach(x => { if (x.t === 'num' && o[x.k] != null) o[x.k] = Number(o[x.k]); }));
   if (tot && view !== 'stt') cols.forEach(x => { if (x.t === 'num' && x.k !== 'so_phieu') tot[x.k] = sum(rows, x.k); }); // one phiếu can span groups: no Số phiếu total
-  if (pg) { pg.count = r.count || 0; showPager(el, pg); }
+  if (pg) { if (r.count != null || pg.page === 0) { pg.count = r.count || 0; pg.ck = pg.next; } showPager(el, pg); }
   st.textContent = !rows.length ? 'Không có dữ liệu.'
     : rep === 'tm' ? 'Năm ' + nam + (tot.so_dong ? '.' : ': chưa có dòng xuất kho nào.')
     : (pg ? pg.count : rows.length).toLocaleString('vi-VN') + ' ' + BC_UNIT[view] + (view === 'stt' && bc.maCt != null ? ' của công trình ' + bc.maCt : '') +
       (q ? ' khớp tìm kiếm' : '') + (rep === 'ph' ? ', mới nhất ở trên.' : '.');
+  const at = Math.min(call.at, tong ? tong.at : Infinity);
+  if (Date.now() - at > 60000) st.textContent += ' Số liệu lúc ' + hhmm(at) + '.'; // from memory: say how old
   renderBc(view, rows, tot, { nam, tu, den });
 }
 

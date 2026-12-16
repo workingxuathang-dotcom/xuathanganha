@@ -38,18 +38,19 @@ const sparkLine = vals => { const mx = Math.max(0, ...vals) || 1;
 // The rows without Ngày XK come back as one row with nhom null: counted in the footnote, in no chart.
 // Tất cả: p_loai null for the days, Mã CT and the sổ donut; Loại hình xuất per sổ, so each loại hình can take the colour of its sổ.
 async function dashLoad(loai, nam) {
-  const rpc = (f, a) => fetchAll(() => db.rpc(f, a));
+  const used = []; // the calls this screen is made of (bcMemo: kept in memory, shared while in flight); the oldest one dates the numbers
+  const rpc = (f, a) => { const p = bcMemo(f + JSON.stringify(a), () => fetchAll(() => db.rpc(f, a))); used.push(p); return p; };
   const tod = isoToday(), sos = loai ? [loai] : SOK, year = { p_tu: nam + '-01-01', p_den: nam + '-12-31' };
   const xn = (l, nhom, r = year) => rpc('bc_xuat_theo_ngay', { p_loai: l, p_tu: r.p_tu, p_den: r.p_den, p_nhom: nhom });
   const [days, soY, ctY, lhx, ct30, ct30p, tong, phieu] = await Promise.all([
     xn(loai, 'ngay', { p_tu: null, p_den: null }), xn(null, 'so'), xn(loai, 'ct'), Promise.all(sos.map(s => xn(s, 'lhx'))),
     xn(loai, 'ct', { p_tu: addD(tod, -29), p_den: tod }), xn(loai, 'ct', { p_tu: addD(tod, -59), p_den: addD(tod, -30) }),
     rpc('bc_tinh_hinh', { p_loai: loai, p_nhom: 'tong', p_q: '', p_chi_con: false, p_ma_ct: null }),
-    db.rpc('bc_phieu', { p_loai: loai, p_tu: null, p_den: null, p_q: '' }).range(0, 7).then(r => { if (r.error) throw r.error; return r.data; })]);
+    (() => { const a = { p_loai: loai, p_tu: null, p_den: null, p_q: '' }, p = bcMemo('bc_phieu8' + JSON.stringify(a), () => Promise.resolve(db.rpc('bc_phieu', a).range(0, 7)).then(r => { if (r.error) throw r.error; return r.data; })); used.push(p); return p; })()]);
   const nums = rs => rs.map(r => { for (const k in r) if (/^(kl|sl|so_dong|so_phieu|(kl|sl)_\w+)$/.test(k) && r[k] != null) r[k] = Number(r[k]); return r; });
   const dd = nums(days), cnt = rs => new Set(nums(rs).filter(r => r.nhom).map(r => r.nhom)).size;
   const und = dd.find(r => !r.nhom);
-  return { loai, nam, tod, sos, days: dd.filter(r => r.nhom).map(r => ({ d: r.nhom.slice(0, 10), k: r.kl, p: r.so_phieu })).sort((a, b) => a.d < b.d ? -1 : 1),
+  return { loai, nam, tod, sos, at: Math.min(...used.map(p => p.at)), days: dd.filter(r => r.nhom).map(r => ({ d: r.nhom.slice(0, 10), k: r.kl, p: r.so_phieu })).sort((a, b) => a.d < b.d ? -1 : 1),
     und: { n: und ? und.so_dong : 0, k: und ? und.kl : 0 }, soY: nums(soY), ctY: nums(ctY), lhx: Object.fromEntries(sos.map((s, i) => [s, nums(lhx[i])])),
     c30: cnt(ct30), c30p: cnt(ct30p), tong: nums(tong)[0] || {}, phieu: nums(phieu) };
 }
@@ -364,7 +365,7 @@ function countUp(root) {
 }
 let introDone = false;
 function renderDash(d) {
-  const b = box(), now = new Date();
+  const b = box(), now = new Date(d.at); // when the numbers were fetched
   dashClear();
   Object.assign(bc, { rows: [], cols: [] }); // the block copy has no table behind it here
   if (cellSel.key === 'baocao') cellSel.a = null;
@@ -373,7 +374,7 @@ function renderDash(d) {
   if (st.nam !== d.nam) st.calM = null;
   Object.assign(st, { d, nam: d.nam, sel: null, calD: null });
   const yearHas = inYear(d.nam).length > 0;
-  const foot = '<p class="dk-foot"><span>Số liệu lúc ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + ' ' + today() + '.' +
+  const foot = '<p class="dk-foot"><span>Số liệu lúc ' + hhmm(d.at) + ' ' + vnDate(now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate())) + '.' +
     (d.und.n ? ' Khối lượng theo thời gian không gồm ' + INT.format(d.und.n) + ' dòng xuất kho chưa có Ngày XK (' + T(d.und.k) + ').' : '') + '</span>' +
     '<button class="dk-btn" type="button" data-act="reload">Tải lại</button></p>';
   const first = !b.querySelector('.dk-ring'); // nothing drawn yet: the intro starts from 0 now, not from the moment the tab was clicked
