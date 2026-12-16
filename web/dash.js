@@ -360,14 +360,14 @@ const SKEL = () => '<div class="dk">' +
 const msg = (d, nam) => '<p class="dk-msg" role="note">' + (d.days.length || !d.und.n ? 'Chưa có dữ liệu xuất kho' + (d.days.length ? ' năm ' + nam : '') + (d.loai ? ' trong sổ ' + esc(SO[d.loai]) : '') + '.'
   : 'Chưa có dòng xuất kho nào có Ngày XK' + (d.loai ? ' trong sổ ' + esc(SO[d.loai]) : '') + ', nên chưa vẽ được biểu đồ.') + '</p>';
 
-let introT; // the charts draw themselves for about 5 s each time the Báo cáo tab is opened (and on the first draw)
+let introT; // the charts draw themselves for about 1 s each time the Báo cáo tab is opened (and on the first draw)
 let introAt = 0;
-function introOn() { const b = box(); if (!b) return; introAt = Date.now(); b.style.setProperty('--el', '0s'); b.classList.add('dk-intro'); clearTimeout(introT); introT = setTimeout(() => b.classList.remove('dk-intro'), 5600); }
+function introOn() { const b = box(); if (!b) return; introAt = Date.now(); b.style.setProperty('--el', '0s'); b.classList.add('dk-intro'); clearTimeout(introT); introT = setTimeout(() => b.classList.remove('dk-intro'), 1500); }
 HOOKS.tab.push(tab => { if (tab === 'baocao') { introOn(); const b = box(); if (b) countUp(b); } }); // the numbers count up on every visit, not only after a data load
 // Odometer: the big numbers count up from 0 to their value while the intro runs (Vietnamese format kept: 14.564, 35,5%, 427).
 function countUp(root) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const DUR = 2300; // time is read from introAt, so a redraw in the middle of the intro continues the count instead of restarting it
+  const DUR = 1000; // time is read from introAt, so a redraw in the middle of the intro continues the count instead of restarting it
   $$('.dk-mv, .dk-num, .dk-big, .dk-k4n', root).forEach(el => {
     const n = el.firstChild; if (!n || n.nodeType !== 3) return;
     const txt = n.nodeValue, m = txt.match(/^(\D*)(\d[\d.]*(?:,\d+)?)(.*)$/); if (!m) return;

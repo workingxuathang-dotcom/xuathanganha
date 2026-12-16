@@ -235,15 +235,15 @@
 @keyframes dk-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes dk-fade-up { from { opacity: 0; transform: translateY(8px); } }
 @keyframes dk-pop { from { opacity: 0; transform: scale(.6); } }
-.dash.dk-intro .dk-slice, .dash.dk-intro .dk-prog { stroke-dasharray: 1 1; animation: dk-ring-in 2.21s cubic-bezier(.3, .7, .2, 1) calc(0s - var(--el, 0s)) backwards; }
-.dash.dk-intro .dk-prog { animation-delay: calc(.595s - var(--el, 0s)); animation-duration: 1.87s; }
-.dash.dk-intro .dk-bar { animation: dk-rise 1.19s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(min(var(--i, 0), 24) * 59.5ms - var(--el, 0s)); }
-.dash.dk-intro .dk-spark rect { transform-box: fill-box; transform-origin: 50% 100%; animation: dk-grow-y 1.02s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(min(var(--i, 0), 24) * 59.5ms + .255s - var(--el, 0s)); }
-.dash.dk-intro .dk-spark.ln { animation: dk-reveal 1.87s ease-out calc(.34s - var(--el, 0s)) backwards; }
-.dash.dk-intro .dk-stack i { transform-origin: 0 50%; animation: dk-grow-x 1.53s cubic-bezier(.2, .8, .2, 1) calc(.51s - var(--el, 0s)) backwards; }
-.dash.dk-intro .dk-mv, .dash.dk-intro .dk-num, .dash.dk-intro .dk-big { animation: dk-fade-up 1.36s ease-out calc(0s - var(--el, 0s)) backwards; }
-.dash.dk-intro .dk-day:nth-child(7n+1) { animation-delay: calc(0s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+2) { animation-delay: calc(.051s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+3) { animation-delay: calc(.102s - var(--el, 0s)); }
-.dash.dk-intro .dk-day:nth-child(7n+4) { animation-delay: calc(.153s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+5) { animation-delay: calc(.204s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+6) { animation-delay: calc(.255s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n) { animation-delay: calc(.306s - var(--el, 0s)); }
-.dash.dk-intro .dk-day { animation: dk-pop .765s cubic-bezier(.2, .8, .2, 1) calc(0s - var(--el, 0s)) backwards; }
+.dash.dk-intro .dk-slice, .dash.dk-intro .dk-prog { stroke-dasharray: 1 1; animation: dk-ring-in .884s cubic-bezier(.3, .7, .2, 1) calc(0s - var(--el, 0s)) backwards; }
+.dash.dk-intro .dk-prog { animation-delay: calc(.238s - var(--el, 0s)); animation-duration: .748s; }
+.dash.dk-intro .dk-bar { animation: dk-rise .476s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(min(var(--i, 0), 24) * 23.8ms - var(--el, 0s)); }
+.dash.dk-intro .dk-spark rect { transform-box: fill-box; transform-origin: 50% 100%; animation: dk-grow-y .408s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(min(var(--i, 0), 24) * 23.8ms + .102s - var(--el, 0s)); }
+.dash.dk-intro .dk-spark.ln { animation: dk-reveal .748s ease-out calc(.136s - var(--el, 0s)) backwards; }
+.dash.dk-intro .dk-stack i { transform-origin: 0 50%; animation: dk-grow-x .612s cubic-bezier(.2, .8, .2, 1) calc(.204s - var(--el, 0s)) backwards; }
+.dash.dk-intro .dk-mv, .dash.dk-intro .dk-num, .dash.dk-intro .dk-big { animation: dk-fade-up .544s ease-out calc(0s - var(--el, 0s)) backwards; }
+.dash.dk-intro .dk-day:nth-child(7n+1) { animation-delay: calc(0s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+2) { animation-delay: calc(.02s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+3) { animation-delay: calc(.041s - var(--el, 0s)); }
+.dash.dk-intro .dk-day:nth-child(7n+4) { animation-delay: calc(.061s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+5) { animation-delay: calc(.082s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n+6) { animation-delay: calc(.102s - var(--el, 0s)); } .dash.dk-intro .dk-day:nth-child(7n) { animation-delay: calc(.122s - var(--el, 0s)); }
+.dash.dk-intro .dk-day { animation: dk-pop .306s cubic-bezier(.2, .8, .2, 1) calc(0s - var(--el, 0s)) backwards; }
 
 @media (prefers-reduced-motion: reduce) { .dash * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
