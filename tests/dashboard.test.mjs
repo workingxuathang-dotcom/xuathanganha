@@ -1,6 +1,6 @@
 // Báo cáo > Tổng quan, the dark dashboard (SVG / CSS, no chart library) with a fake db built from one list of export lines. (was harness11)
 import fs from 'node:fs';
-import { openApp, ok, done } from './cdp.mjs';
+import { openApp, ok, done, sleep } from './cdp.mjs';
 
 // ---------- the data: one list of export lines; the fake db and the expectations both read it ----------
 const CUR = 2026, PRV = CUR - 1, TODAY = '2026-12-14', SOS = ['XCT', 'DC', 'GCN'];
@@ -86,7 +86,9 @@ const { ev, send, click, idle, shot, vp, noScroll, key } = app;
 // ---------- the report picker, the shared filters ----------
 let n0 = await nLog();
 ok('no chart library any more: no Chart.js script tag, no global Chart', await ev(`typeof Chart==='undefined'&&!document.querySelector('script[src*="chart"]')`));
+await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await click('#tab-baocao'); await idle();
+// the intro animation and the count-up are off here (a test of their own below): they would skew every size, contrast and text measurement
 ok('Tổng quan is the first report and the default; the dashboard is shown, the report body hidden', await ev(`(()=>{const r=[...document.querySelectorAll('${X} input[name=bc]')];return r[0].value==='dash'&&r[0].checked&&r[0].nextElementSibling.textContent==='Tổng quan'&&!document.querySelector('${DSH}').hidden&&document.querySelector('${X} .bc-body').hidden&&!document.querySelector('${X} .toolbar[data-rep=dash]').hidden})()`));
 ok('filter row: the shared Sổ select first, then Năm (this year) with ‹ ›; the header sổ stays hidden', await ev(`(()=>{const t=document.querySelector('${X} .toolbar[data-rep=dash]');return t.firstElementChild.querySelector('#bc-loai')&&t.querySelector('[name=nam]').value==='${CUR}'&&t.querySelectorAll('[data-act=yr]').length===2&&getComputedStyle(document.querySelector('.topbar .so')).display==='none'})()`));
 ok('the dashboard is the dark box; the rest of the page stays light', await ev(`getComputedStyle(document.querySelector('${DSH}')).backgroundColor==='rgb(42, 45, 94)'&&/radial-gradient.*linear-gradient/.test(getComputedStyle(document.querySelector('${DSH}')).backgroundImage)&&(()=>{for(const e of [document.body,document.documentElement]){const c=getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);if(c[3]!==0)return c[0]>200&&c[1]>200}return true})()&&getComputedStyle(document.querySelector('${X} .toolbar[data-rep=dash]')).backgroundColor!=='rgb(42, 45, 94)'`));
@@ -370,7 +372,8 @@ ok('motion otherwise: only a 0.15 s fade on the ring arcs and a 0.2 s lift (tran
 await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
 ok('touch (pointer: coarse): toggles, legend, buttons are 44px high', await ev(`matchMedia('(pointer: coarse)').matches&&[...document.querySelectorAll('${DSH} .dk-seg button,${DSH} .dk-legend button,${DSH} .dk-btn,${DSH} .dk-icon')].every(b=>b.getBoundingClientRect().height>=43.5)`), await ev(`[matchMedia('(pointer: coarse)').matches,[...document.querySelectorAll('${DSH} .dk-seg button,${DSH} .dk-legend button,${DSH} .dk-btn,${DSH} .dk-icon')].map(b=>[b.className,b.getBoundingClientRect().height]).filter(x=>x[1]<43.5)]`));
 await send('Emulation.setTouchEmulationEnabled', { enabled: false });
-ok('mouse: every button is at least 24px in both directions', await ev(`[...document.querySelectorAll('${DSH} button')].every(b=>{const r=b.getBoundingClientRect();return r.width>=24&&r.height>=24})`));
+await idle(); await sleep(300);
+ok('mouse: every button is at least 24px in both directions', await ev(`[...document.querySelectorAll('${DSH} button')].every(b=>{const r=b.getBoundingClientRect();return r.width>=24&&r.height>=24})`), await ev(`[...document.querySelectorAll('${DSH} button')].map(b=>{const r=b.getBoundingClientRect();return [b.className,b.textContent.slice(0,12),Math.round(r.width),Math.round(r.height)]}).filter(x=>x[2]<24||x[3]<24)`));
 
 // ---------- viewports ----------
 for (const [w, hh, mob] of [[1366, 657, false], [1280, 609, false], [390, 780, true], [360, 640, true], [1366, 768, false], [1920, 1080, false]]) {
