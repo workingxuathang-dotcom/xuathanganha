@@ -41,6 +41,11 @@ const uuid = () => crypto.randomUUID ? crypto.randomUUID()
   : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 const sum = (rows, k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
 const normStt = s => (s || '').trim().toUpperCase();
+// A login name (no @) is stored in Supabase Auth as name@LOGIN_DOMAIN: Auth needs an e-mail-shaped id. The only place the suffix is written.
+const LOGIN_DOMAIN = 'kho.local';
+const loginEmail = v => { v = String(v || '').trim(); return v.includes('@') ? v : v.toLowerCase() + '@' + LOGIN_DOMAIN; };
+// For DISPLAY only (never for stored values or comparisons): a login-name account shows just the name.
+const shortId = e => String(e || '').toLowerCase().endsWith('@' + LOGIN_DOMAIN) ? e.slice(0, e.lastIndexOf('@')) : e;
 
 let toastTimer;
 function toast(msg) {

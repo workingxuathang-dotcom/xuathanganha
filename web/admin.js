@@ -9,7 +9,7 @@ const ROLE_NAME = { root: 'Root', admin: 'Admin', user: 'Người dùng' };
 const SRC_NAME = { app: 'App', import: 'Import', sql: 'SQL', khoi_phuc: 'Khôi phục' };
 const BANG = { lenh_sx: 'Lệnh SX', ban_giao: 'Bàn giao', xuat_kho: 'Xuất kho' }; // the tables an undo (Khôi phục) can touch
 const KP_OPS = ['INSERT', 'UPDATE', 'DELETE'];
-const MIN_PW = 10;
+const MIN_PW = 6; // keep in step with checkPassword in supabase/functions/admin-users/index.ts and the Auth project setting 'Minimum password length'
 const adm = { role: null, email: '', gen: 0, busy: false, users: [], reqU: 0, lg: { built: false, page: 0, count: 0, req: 0, rows: [], done: new Set(), moi: new Map() }, usersBuilt: false };
 // Who may open each admin screen: the ONE place. The sidebar (MODULES in app.js) can read it as ADM_ROLES.nhatky etc.; the server still has the
 // last word (RLS: the log is readable by root only, and root rows are never sent to an admin, see 013_root_an.sql).
@@ -132,7 +132,7 @@ async function loadRole(session) {
   if (g !== adm.gen) return; // signed out, or in again, meanwhile
   if (err) { setRole(null); return gate('Không kiểm tra được quyền', [viErr(err), 'Bấm Thử lại, hoặc đăng xuất.'], gateBtns(true)); }
   setRole(role);
-  if (!role) { runHooks('role', 'none'); return gate('Tài khoản chưa được cấp quyền', ['Tài khoản ' + adm.email + ' chưa được cấp quyền dùng ứng dụng.', 'Liên hệ quản trị viên.'], gateBtns(false)); } // answered, and not root: collab may announce it
+  if (!role) { runHooks('role', 'none'); return gate('Tài khoản chưa được cấp quyền', ['Tài khoản ' + shortId(adm.email) + ' chưa được cấp quyền dùng ứng dụng.', 'Liên hệ quản trị viên.'], gateBtns(false)); } // answered, and not root: collab may announce it
   ungate();
   report('dang_nhap');
   if (can(state.tab)) onTab(state.tab); else if (SCREEN_ROLES[state.tab]) showTab('lsx'); // a screen this role may not open: back to Lệnh SX
@@ -272,16 +272,16 @@ function rights(u) {
 function renderUsers() {
   const rows = adm.users.slice().sort((a, b) => RANK[a.role] - RANK[b.role] || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
   $(U + ' tbody').replaceChildren(...rows.map(u => {
-    const r = rights(u), btn = (act, label) => h('button', { class: 'btn sm', type: 'button', 'data-act': act, 'data-email': u.email, 'aria-label': label + ' ' + u.email }, label);
+    const r = rights(u), btn = (act, label) => h('button', { class: 'btn sm', type: 'button', 'data-act': act, 'data-email': u.email, 'aria-label': label + ' ' + shortId(u.email) }, label);
     const acts = r.manage ? h('div', { class: 'adm-acts' }, r.edit && btn('edit', 'Sửa'), r.lock && btn('lock', u.active ? 'Khóa' : 'Mở khóa'), r.pw && btn('pw', 'Đặt lại mật khẩu'))
       : h('span', { class: 'adm-why muted' }, r.self ? 'Tài khoản của bạn' : 'Chỉ root quản lý được');
     return h('tr', { 'data-email': u.email, class: u.active ? null : 'adm-locked' },
       h('td', { class: 'act' }, acts),
-      h('td', null, u.email, r.self && h('span', { class: 'adm-self' }, ' (bạn)')),
+      h('td', null, shortId(u.email), r.self && h('span', { class: 'adm-self' }, ' (bạn)')),
       h('td', null, u.ten || ''),
       h('td', null, h('span', { class: 'adm-tag adm-role adm-role-' + u.role }, ROLE_NAME[u.role] || u.role)),
       h('td', null, h('span', { class: 'adm-st ' + (u.active ? 'adm-on' : 'adm-off') }, u.active ? 'Hoạt động' : 'Đã khóa')),
-      h('td', null, u.created_by || ''),
+      h('td', null, shortId(u.created_by) || ''),
       h('td', null, vnDay(u.created_at)));
   }));
 }
@@ -303,41 +303,44 @@ function roleSelect(u) { // [select, note]: what this person may set on that row
 
 function addUser() {
   const [roleF, note] = roleSelect(null);
-  dialog('Thêm người dùng', 'Tài khoản mới đăng nhập bằng e-mail và mật khẩu tạm này.', [
-    field('E-mail', h('input', { name: 'email', type: 'email', autocomplete: 'off', required: true })),
+  dialog('Thêm người dùng', 'Tài khoản mới đăng nhập bằng tên đăng nhập (hoặc e-mail) và mật khẩu tạm này.', [
+    field('Tên đăng nhập hoặc e-mail', h('input', { name: 'email', type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true })),
     field('Tên', h('input', { name: 'ten', maxlength: '100', autocomplete: 'off' })), roleF, note,
     ...pwFields([['password', 'Mật khẩu tạm (ít nhất ' + MIN_PW + ' ký tự)']])], 'Thêm',
   async form => {
-    const email = form.elements.email.value.trim().toLowerCase(), ten = form.elements.ten.value.trim(), role = adm.role === 'root' ? form.elements.role.value : 'user';
+    const typed = shortId(form.elements.email.value.trim().toLowerCase()), ten = form.elements.ten.value.trim(), role = adm.role === 'root' ? form.elements.role.value : 'user';
     const password = form.elements.password.value;
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('E-mail không hợp lệ.');
+    // no @ = a login name (stored as name@kho.local); with @ = a real e-mail
+    if (typed.includes('@') ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(typed) : !/^[a-z0-9][a-z0-9._-]{2,29}$/.test(typed))
+      throw bad(typed.includes('@') ? 'E-mail không hợp lệ.' : 'Tên đăng nhập gồm 3-30 ký tự: chữ a-z không dấu, số, dấu chấm, gạch dưới, gạch ngang; bắt đầu bằng chữ hoặc số.');
+    const email = loginEmail(typed);
     checkPw(password);
     await callFn({ action: 'tao', email, ...(ten ? { ten } : {}), role, password });
-    adm.done = 'Đã thêm ' + email + '; gửi cho họ e-mail và mật khẩu tạm để đăng nhập.';
+    adm.done = 'Đã thêm ' + shortId(email) + '; gửi cho họ ' + (typed.includes('@') ? 'e-mail' : 'tên đăng nhập') + ' và mật khẩu tạm để đăng nhập.';
   }, async () => { await loadUsers(); say($(U), adm.done); focusRow('', 'add'); });
 }
 
 function editUser(u) {
   const [roleF, note] = roleSelect(u);
-  dialog('Sửa người dùng', u.email, [field('Tên', h('input', { name: 'ten', maxlength: '100', autocomplete: 'off', value: u.ten || '' })),
+  dialog('Sửa người dùng', shortId(u.email), [field('Tên', h('input', { name: 'ten', maxlength: '100', autocomplete: 'off', value: u.ten || '' })),
     h('p', { class: 'hint adm-hint' }, 'Để trống thì giữ tên cũ.'), roleF, note], 'Lưu',
   async form => {
     const ten = form.elements.ten.value.trim(), role = form.elements.role.disabled ? null : form.elements.role.value;
     const patch = { ten: ten && ten !== (u.ten || '') ? ten : null, role: role && role !== u.role ? role : null };
     if (patch.ten == null && patch.role == null) throw bad('Chưa thay đổi gì.');
     await rpc('nguoi_dung_doi', { p_email: u.email, p_ten: patch.ten, p_role: patch.role, p_active: null });
-    adm.done = 'Đã cập nhật ' + u.email + '.';
+    adm.done = 'Đã cập nhật ' + shortId(u.email) + '.';
   }, async () => { await loadUsers(); say($(U), adm.done); focusRow(u.email, 'edit'); });
 }
 
 async function lockUser(u, btn) {
   const lock = u.active;
-  if (!confirm((lock ? 'Khóa ' : 'Mở khóa ') + u.email + '?' + (lock ? '\nHọ sẽ không dùng được ứng dụng cho đến khi được mở khóa.' : ''))) return;
+  if (!confirm((lock ? 'Khóa ' : 'Mở khóa ') + shortId(u.email) + '?' + (lock ? '\nHọ sẽ không dùng được ứng dụng cho đến khi được mở khóa.' : ''))) return;
   const err = $(U + ' .adm-err');
   err.textContent = '';
   setBusy(true);
   let msg = '';
-  try { await rpc('nguoi_dung_doi', { p_email: u.email, p_ten: null, p_role: null, p_active: !lock }); msg = (lock ? 'Đã khóa ' : 'Đã mở khóa ') + u.email + '.'; } catch (e) { err.textContent = admErr(e); }
+  try { await rpc('nguoi_dung_doi', { p_email: u.email, p_ten: null, p_role: null, p_active: !lock }); msg = (lock ? 'Đã khóa ' : 'Đã mở khóa ') + shortId(u.email) + '.'; } catch (e) { err.textContent = admErr(e); }
   setBusy(false);
   await loadUsers();
   say($(U), msg);
@@ -345,11 +348,11 @@ async function lockUser(u, btn) {
 }
 
 function resetPw(u) {
-  dialog('Đặt lại mật khẩu', u.email, pwFields([['password', 'Mật khẩu mới (ít nhất ' + MIN_PW + ' ký tự)'], ['password2', 'Nhập lại mật khẩu mới']]), 'Đặt lại',
+  dialog('Đặt lại mật khẩu', shortId(u.email), pwFields([['password', 'Mật khẩu mới (ít nhất ' + MIN_PW + ' ký tự)'], ['password2', 'Nhập lại mật khẩu mới']]), 'Đặt lại',
   async form => {
     checkPw(form.elements.password.value, form.elements.password2.value);
     await callFn({ action: 'dat_lai_mat_khau', email: u.email, password: form.elements.password.value });
-    adm.done = 'Đã đặt lại mật khẩu cho ' + u.email + '; gửi mật khẩu mới cho họ.';
+    adm.done = 'Đã đặt lại mật khẩu cho ' + shortId(u.email) + '; gửi mật khẩu mới cho họ.';
   }, async () => { say($(U), adm.done); focusRow(u.email, 'pw'); });
 }
 
@@ -423,7 +426,7 @@ async function fillPeople() { // the people in the user list, for the Người t
   try { list = await rpc('nguoi_dung_ds'); } catch { return; } // the log works without the box
   if (g !== adm.gen || !adm.lg.built) return;
   const keep = sel.value;
-  sel.replaceChildren(h('option', { value: '' }, 'Tất cả'), ...list.slice().sort((a, b) => a.email < b.email ? -1 : 1).map(u => h('option', { value: u.email }, (u.ten ? u.ten + ' - ' : '') + u.email)));
+  sel.replaceChildren(h('option', { value: '' }, 'Tất cả'), ...list.slice().sort((a, b) => a.email < b.email ? -1 : 1).map(u => h('option', { value: u.email }, (u.ten ? u.ten + ' - ' : '') + shortId(u.email))));
   sel.value = keep;
 }
 // The filter boxes -> { f } or null (a date that cannot be read is flagged at its box).
@@ -475,7 +478,7 @@ async function loadLog() {
   const filtered = f.email || f.loai || f.bang || f.tu || f.den || f.q, undone = undoneFn(data);
   $('tbody', p).replaceChildren(...(data.length ? data.map((r, i) => h('tr', { class: 'adm-row', 'data-i': i },
     h('td', null, h('button', { class: 'adm-exp', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'adm-d-' + i }, vnTime(r.at))),
-    h('td', { title: r.email || '' }, r.ten || r.email || ''),
+    h('td', { title: shortId(r.email) || '' }, r.ten || shortId(r.email) || ''),
     h('td', { class: 'adm-mota' }, r.mo_ta || ''),
     h('td', null, h('span', { class: 'adm-tag adm-src adm-src-' + r.nguon }, SRC_NAME[r.nguon] || r.nguon || '')),
     h('td', { class: 'adm-kp' }, kpCell(r, undone)))) :
@@ -566,7 +569,7 @@ function toggleRow(tr) {
   if (open) { if (next && next.classList.contains('adm-detail')) next.remove(); b.setAttribute('aria-expanded', 'false'); return; }
   const r = adm.lg.rows[tr.dataset.i], pairs = r.chi_tiet == null ? [] : flat(r.chi_tiet, '', []);
   tr.after(h('tr', { class: 'adm-detail', id: 'adm-d-' + tr.dataset.i }, h('td', { colspan: '5' },
-    h('p', { class: 'muted adm-meta' }, [r.email, r.hanh_dong, r.bang].filter(Boolean).join(' · ')),
+    h('p', { class: 'muted adm-meta' }, [shortId(r.email), r.hanh_dong, r.bang].filter(Boolean).join(' · ')),
     pairs.length ? h('dl', null, pairs.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))) : h('p', { class: 'muted' }, 'Không có chi tiết thêm.'))));
   b.setAttribute('aria-expanded', 'true');
   refit();

@@ -37,7 +37,7 @@ const errText = () => ev(`document.querySelector('#login .error').textContent`);
 await open('?delay=1500');
 const gl = (await st()).gl;
 if (!gl) console.log('NOTE this Chrome has no WebGL: the WebGL-only checks are skipped');
-ok('login shows the new card (heading, labels, same field names)', await ev(`document.querySelector('#login h1').textContent==='Chào mừng trở lại'&&document.querySelector('.f span').textContent==='Email'&&['email','password'].every(n=>document.querySelector('#login-form [name='+n+']'))&&document.querySelector('[name=email]').autocomplete==='username'&&document.querySelector('[name=password]').autocomplete==='current-password'`));
+ok('login shows the new card (heading, labels, same field names)', await ev(`document.querySelector('#login h1').textContent==='Chào mừng trở lại'&&document.querySelector('.f span').textContent==='Tên đăng nhập hoặc e-mail'&&document.querySelector('[name=email]').type==='text'&&['email','password'].every(n=>document.querySelector('#login-form [name='+n+']'))&&document.querySelector('[name=email]').autocomplete==='username'&&document.querySelector('[name=password]').autocomplete==='current-password'`));
 ok('canvas layers are aria-hidden', await ev(`[...document.querySelectorAll('#lv-stage, .lv-top')].every(e=>e.getAttribute('aria-hidden')==='true')`));
 if (gl) {
   let s = await st();
@@ -167,5 +167,13 @@ const res = {
 console.log('contrast (worst case):', Object.entries(res).map(([k, v]) => k + ' ' + v.toFixed(1)).join(', '));
 ok('text contrast >= 4.5:1 (heading, sub, label, input, error, button)', ['h1', 'sub', 'label', 'input', 'error', 'button'].every(k => res[k] >= 4.5), res);
 ok('input border contrast >= 3:1 against the card', res.inputBorder >= 3, res);
+
+// ---------- 7. the real form in web/index.html: a bare login name is sent as name@kho.local ----------
+const real2 = await openApp({ fake: `window.signIns=[];window.db.auth.signInWithPassword=async a=>{signIns.push(a);return{error:null}};0` });
+const signIn = async v => { await real2.ev(`signIns.length=0;(()=>{const f=document.getElementById('login-form');f.email.value=${JSON.stringify(v)};f.password.value='pw-12345678';f.requestSubmit()})()`); await sleep(100); return real2.ev(`signIns`); };
+ok('real form: label, plain text input (no browser e-mail check), autocomplete username', await real2.ev(`(()=>{const i=document.querySelector('#login-form [name=email]');return i.labels[0].textContent.includes('Tên đăng nhập hoặc e-mail')&&i.type==='text'&&i.autocomplete==='username'&&i.required})()`));
+ok('real form: a bare name (trimmed, lower-cased) is sent as name@kho.local', JSON.stringify(await signIn('  An.Nguyen ')) === JSON.stringify([{ email: 'an.nguyen@kho.local', password: 'pw-12345678' }]));
+ok('real form: an e-mail is sent unchanged', JSON.stringify(await signIn('Bao@Gmail.com')) === JSON.stringify([{ email: 'Bao@Gmail.com', password: 'pw-12345678' }]));
+await real2.close();
 
 await done();

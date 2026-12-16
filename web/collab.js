@@ -426,7 +426,7 @@ function cxPaint() {
   if (collab.on) for (const e of [collab.email, ...[...collab.peers.values()].map(p => p.email)]) if (e && !seen.has(e)) { seen.add(e); people.push(e); }
   for (const e of people.slice(0, 6)) {
     const a = document.createElement('span');
-    a.className = 'cx-av'; a.textContent = ([...e][0] || '?').toUpperCase(); a.title = e + (e === collab.email ? ' (bạn)' : '');
+    a.className = 'cx-av'; a.textContent = ([...e][0] || '?').toUpperCase(); a.title = shortId(e) + (e === collab.email ? ' (bạn)' : '');
     a.style.setProperty('--cx', collabColor(e));
     strip.append(a);
   }
@@ -461,7 +461,7 @@ function cxPaint() {
       if (!l) continue;
       tr.classList.add('cx-locked');
       tr.style.setProperty('--cx', cxColor(l.email));
-      $$('button[data-act=edit], button[data-act=del]', tr).forEach(b => { b.disabled = true; b.dataset.cx = '1'; b.title = 'Đang được ' + (l.email || 'người khác') + ' giữ'; });
+      $$('button[data-act=edit], button[data-act=del]', tr).forEach(b => { b.disabled = true; b.dataset.cx = '1'; b.title = 'Đang được ' + (shortId(l.email) || 'người khác') + ' giữ'; });
       const bd = document.createElement('span'); // a visible badge, not only a tooltip
       bd.className = 'cx-badge'; bd.textContent = 'đang được ' + cxName(l.email) + ' giữ';
       $('td.act', tr).append(bd);
@@ -500,7 +500,7 @@ function cxPaint() {
     const who = [];
     for (const pr of collab.peers.values()) if (pr.loai === state.loai && pr.adds[k]) { n += pr.adds[k]; who.push(pr.email); }
     const el = $('.cx-adds', p);
-    if (el) { el.hidden = !n; el.textContent = n ? 'đang nhập ' + n + ' dòng' : ''; el.title = who.join(', '); }
+    if (el) { el.hidden = !n; el.textContent = n ? 'đang nhập ' + n + ' dòng' : ''; el.title = who.map(shortId).join(', '); }
   }
   cxOnline();
   // announce a hold or add-row activity when it starts or ends (the countdown itself is aria-live off)

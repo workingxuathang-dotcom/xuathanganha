@@ -28,6 +28,8 @@ const ROLES = ['root', 'admin', 'user'];
 const REFUSED = 'Không thể thêm tài khoản này. Kiểm tra lại email hoặc liên hệ quản trị cao nhất.';
 const REFUSED_ACTION = 'nguoi_dung_tao_bi_tu_choi'; // nhat_ky.hanh_dong of a refused add by an admin (013b grants service_role insert / select)
 const MAX_REFUSED = 10; // per admin per hour
+// A login name (tên đăng nhập) without a real e-mail arrives from the web app as name@kho.local (LOGIN_DOMAIN in web/core.js): it is an
+// ordinary e-mail-shaped id for Auth and passes this check and the SQL checks unchanged. The suffix lives only in the client.
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 // ALLOWED_ORIGINS = comma separated list, e.g. "https://kho.example.com,null" ("null" = the app opened from file://).
 // Not set: any origin may call, which is safe here because every request still needs a valid JWT of an
@@ -73,8 +75,8 @@ function authFail(e: { code?: string }): never {
 
 function checkPassword(p: unknown): string {
   // 72 bytes: the limit of bcrypt, which Supabase Auth uses
-  if (typeof p !== 'string' || p.length < 10 || new TextEncoder().encode(p).length > 72) {
-    fail(400, 'Mật khẩu phải từ 10 ký tự (tối đa 72 byte)');
+  if (typeof p !== 'string' || p.length < 6 || new TextEncoder().encode(p).length > 72) {
+    fail(400, 'Mật khẩu phải từ 6 ký tự (tối đa 72 byte)');
   }
   return p;
 }

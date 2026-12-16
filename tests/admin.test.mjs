@@ -143,6 +143,9 @@ await logout();
 await ev(`reset();state.tab='nguoidung'`);
 await login('user', 'user@x.vn');
 ok('plain user whose last screen was an admin screen is moved to Lệnh SX', (await ev(`state.tab`)) === 'lsx' && (await visible('#panel-lsx')));
+ok('plain user: no Người dùng entry and no "Thêm" button anywhere on screen (only root / admin may add users)', !(await visible('#tab-nguoidung')) && !(await visible(`${U} [data-act=add]`)));
+await ev(`reset()`); await ev(`showTab('nguoidung')`); await idle();
+ok('plain user forced onto Người dùng: still no Thêm button, no call to admin-users or nguoi_dung_ds', !(await visible(`${U} [data-act=add]`)) && (await ev(`fnCalls.length`)) === 0 && (await nCalls('nguoi_dung_ds')) === 0, await ev(`state.tab`));
 await logout();
 
 // no access: blocking screen
@@ -309,7 +312,7 @@ ok('Đặt lại mật khẩu: two password boxes, hidden by default, labelled; 
 await ev(`fnCalls.length=0`);
 await setv(`${D} [name=password]`, 'short'); await setv(`${D} [name=password2]`, 'short');
 await click(`${D} [type=submit]`); await idle();
-ok('password under 10 characters: error, no call', (await text(`${D} .error`)).includes('ít nhất 10') && (await ev(`fnCalls.length`)) === 0);
+ok('password under 6 characters: error, no call', (await text(`${D} .error`)).includes('ít nhất 6') && (await ev(`fnCalls.length`)) === 0);
 await setv(`${D} [name=password]`, 'Mat-khau-moi-1'); await setv(`${D} [name=password2]`, 'Mat-khau-moi-2');
 await click(`${D} [type=submit]`); await idle();
 ok('passwords that differ: error, no call', (await text(`${D} .error`)).includes('không khớp') && (await ev(`fnCalls.length`)) === 0);
@@ -337,12 +340,12 @@ ok('Thêm: dialog with e-mail, name, role, temporary password; role choices root
   (await dlgOpen()) && (await ev(`[...document.querySelectorAll('${D} [name=role] option')].map(o=>o.value).join()`)) === 'root,admin,user' && (await ev(`document.querySelector('${D} [name=role]').value`)) === 'user' &&
   (await ev(`document.querySelector('${D} [name=password]').type`)) === 'password' && (await ev(`document.querySelector('${D} [name=email]').labels.length`)) === 1);
 await ev(`fnCalls.length=0`);
-await setv(`${D} [name=email]`, 'not-an-email'); await setv(`${D} [name=password]`, 'Tam-thoi-12345');
+await setv(`${D} [name=email]`, 'a@b'); await setv(`${D} [name=password]`, 'Tam-thoi-12345');
 await click(`${D} [type=submit]`); await idle();
 ok('Thêm: bad e-mail refused before any call', (await text(`${D} .error`)).includes('E-mail') && (await ev(`fnCalls.length`)) === 0);
 await setv(`${D} [name=email]`, '  New.Person@X.vn '); await setv(`${D} [name=ten]`, ' Người Mới '); await setv(`${D} [name=password]`, 'ngan');
 await click(`${D} [type=submit]`); await idle();
-ok('Thêm: short temporary password refused', (await text(`${D} .error`)).includes('ít nhất 10') && (await ev(`fnCalls.length`)) === 0);
+ok('Thêm: short temporary password refused', (await text(`${D} .error`)).includes('ít nhất 6') && (await ev(`fnCalls.length`)) === 0);
 await setv(`${D} [name=password]`, 'Tam-thoi-12345'); await setv(`${D} [name=role]`, 'admin');
 await ev(`rpcs.length=0;cfg.fnDelay=200`);
 await ev(`(()=>{const f=document.querySelector('${D} form');f.requestSubmit();f.requestSubmit();})()`);
@@ -356,6 +359,29 @@ await setv(`${D} [name=email]`, 'zed@x.vn'); await setv(`${D} [name=password]`, 
 await click(`${D} [type=submit]`); await idle(); await sleep(60); await idle();
 ok('Thêm refused (exists): the function\'s message shown, dialog open', (await dlgOpen()) && (await text(`${D} .error`)) === 'Người dùng đã tồn tại');
 await click(`${D} [data-close]`); await idle(); await ev(`cfg.fnErr=null`);
+
+// Thêm: a login name instead of an e-mail (stored as name@kho.local, shown without the suffix)
+await ev(`fnCalls.length=0`);
+await click(`${U} [data-act=add]`);
+ok('Thêm: the field is "Tên đăng nhập hoặc e-mail", a plain text input (a name has no @)',
+  (await ev(`document.querySelector('${D} [name=email]').labels[0].textContent`)).includes('Tên đăng nhập hoặc e-mail') && (await ev(`document.querySelector('${D} [name=email]').type`)) === 'text');
+await setv(`${D} [name=password]`, '12345'); await setv(`${D} [name=email]`, 'an.ok'); await click(`${D} [type=submit]`); await idle();
+ok('Thêm: a 5-character password is refused (minimum 6)', (await text(`${D} .error`)).includes('ít nhất 6') && (await ev(`fnCalls.length`)) === 0);
+await setv(`${D} [name=password]`, 'abc123');
+for (const bad of ['ab', 'có dấu', 'a b', '-abc', '.abc', 'a'.repeat(31), 'abc!']) {
+  await setv(`${D} [name=email]`, bad); await click(`${D} [type=submit]`); await idle();
+  ok(`Thêm: login name "${bad}" refused before any call, with a message`, (await text(`${D} .error`)).includes('Tên đăng nhập') && (await ev(`fnCalls.length`)) === 0, await text(`${D} .error`));
+}
+await setv(`${D} [name=email]`, '  An.Nguyen_1-x '); await click(`${D} [type=submit]`); await idle(); await sleep(60); await idle();
+ok('Thêm: a bare name goes to the function as lower-case name@kho.local', J(await ev(`fnCalls`)) === J([{ name: 'admin-users', body: { action: 'tao', email: 'an.nguyen_1-x@kho.local', role: 'user', password: 'abc123' } }]), await ev(`fnCalls`));
+ok('Thêm: success line names the login name only', (await text(`${U} .adm-ok`)) === 'Đã thêm an.nguyen_1-x; gửi cho họ tên đăng nhập và mật khẩu tạm để đăng nhập.', await text(`${U} .adm-ok`));
+await ev(`USERS.push({email:'cc@kho.local',ten:null,role:'user',active:true,created_at:'2026-12-14T02:00:00+00:00',created_by:'bao@kho.local'})`); await click(`${U} [data-act=reload]`); await idle(); await sleep(60); await idle();
+const nrow = await rowTxt('an.nguyen_1-x@kho.local'), crow = await rowTxt('cc@kho.local');
+ok('list: a kho.local account shows the name only (e-mail column and Người tạo), data-email keeps the full value', nrow[1] === 'an.nguyen_1-x' && crow[1] === 'cc' && crow[5] === 'bao' && (await emails()).includes('cc@kho.local'), [nrow, crow]);
+ok('list: a real e-mail still shows whole', (await rowTxt('zed@x.vn'))[1] === 'zed@x.vn');
+await click(`${U} tr[data-email="cc@kho.local"] [data-act=pw]`);
+ok('Đặt lại mật khẩu: dialog names the short login name, the call keeps the full address', (await text(`${D} .adm-who`)) === 'cc' && (await ev(`document.querySelector('${U} tr[data-email="cc@kho.local"] [data-act=pw]').getAttribute('aria-label')`)) === 'Đặt lại mật khẩu cc');
+await click(`${D} [data-close]`); await idle();
 
 // reload failure and stale responses
 await ev(`cfg.dsErr={message:'TypeError: Failed to fetch'}`);

@@ -29,7 +29,7 @@ function showLogin() {
 }
 
 function showApp(session) {
-  $('#user-email').textContent = session.user.email || '';
+  $('#user-email').textContent = shortId(session.user.email || '');
   $('#login').hidden = true;
   window.LoginFx && LoginFx.onSuccess();
   if (state.user === session.user.id) return; // token refresh etc.
@@ -49,7 +49,7 @@ function setupUi() {
     err.textContent = '';
     btn.disabled = true;
     window.LoginFx && LoginFx.onSubmit();
-    const { error } = await db.auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
+    const { error } = await db.auth.signInWithPassword({ email: loginEmail(f.email.value), password: f.password.value });
     btn.disabled = false;
     if (error) { err.textContent = viErr(error); window.LoginFx && LoginFx.onError(); }
     else f.password.value = '';

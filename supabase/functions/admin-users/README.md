@@ -60,12 +60,12 @@ Tùy chọn: secret `ALLOWED_ORIGINS` (cách nhau bằng dấu phẩy), ví dụ
 ## Cách gọi từ web
 ```js
 const { data, error } = await supabase.functions.invoke('admin-users', {
-  body: { action: 'tao', email: 'a@x.com', ten: 'An', role: 'user', password: '...>=10 ký tự' },
+  body: { action: 'tao', email: 'a@x.com', ten: 'An', role: 'user', password: '...>=6 ký tự' },
 });
 // action: 'tao' | 'dat_lai_mat_khau' | 'xoa'   (xoa = khóa, không xóa thật)
 // Lỗi: HTTP 4xx/5xx, thân JSON { error: 'thông báo tiếng Việt' } (đọc bằng await error.context.json()).
 ```
-Mật khẩu tối thiểu 10 ký tự, tối đa 72 byte. Mỗi lần gọi thành công ghi một dòng vào `nhat_ky` (do hàm SQL ghi).
+Mật khẩu tối thiểu 6 ký tự, tối đa 72 byte (Supabase Auth có cài đặt riêng "Minimum password length" trong Authentication > Sign In / Providers > Email: phải đặt từ 6 trở xuống, nếu không Auth từ chối mật khẩu ngắn). Mỗi lần gọi thành công ghi một dòng vào `nhat_ky` (do hàm SQL ghi).
 `tao` với email đã có tài khoản Auth nhưng chưa có trong danh sách người dùng sẽ bị từ chối (409); chỉ người đã có dòng trong
 `app_users` (kể cả đã khóa) mới được mở lại và đặt mật khẩu mới.
 
@@ -79,7 +79,7 @@ không bao giờ ghi nội dung lỗi, thân yêu cầu hay mật khẩu.
 ## Kiểm tra sau khi áp dụng (cho người không làm kỹ thuật)
 1. Đăng nhập bằng tài khoản chung `workingxuathang@gmail.com`: vẫn thấy dữ liệu Lệnh SX / Bàn giao / Xuất kho và lưu được.
 2. Đăng nhập bằng root `thaibao06061997@gmail.com`: thấy trang quản lý người dùng và nhật ký.
-3. Thêm thử một người dùng thường (mật khẩu >= 10 ký tự), đăng nhập bằng người đó ở cửa sổ khác: xem và sửa được dữ liệu,
+3. Thêm thử một người dùng thường (mật khẩu >= 6 ký tự), đăng nhập bằng người đó ở cửa sổ khác: xem và sửa được dữ liệu,
    NHƯNG không xóa được dòng và không thấy trang quản lý.
 4. Đặt lại mật khẩu người đó, đăng nhập lại bằng mật khẩu mới; sau đó bấm Khóa: người đó không đăng nhập / không thấy dữ liệu nữa.
 5. Mở trang nhật ký: thấy các dòng "Thêm người dùng ...", "Đặt lại mật khẩu ...", "Khóa ...".
