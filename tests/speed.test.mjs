@@ -8,6 +8,7 @@ window.handle=q=>{
   if(q.t==='rpc:vai_tro_cua_toi')return{data:window.role,error:null};
   if(q.t.startsWith('rpc:')){const r=q.ops.find(o=>o[0]==='range');
     rpcN.push({f:q.t.slice(4),args:JSON.parse(JSON.stringify(q.args||{})),count:q.opts&&q.opts.count||null,range:r?[r[1],r[2]]:null});
+    if(q.t==='rpc:bc_tong_quan')return{data:{days:[],soY:[],ctY:[],lhx:{XCT:[],DC:[],GCN:[]},ct30:[],ct30p:[],tong:[],phieu:[]},error:null};
     const big=r&&r[2]-r[1]===49; // a paged report: 120 rows
     const data=big?Array.from({length:Math.max(0,Math.min(50,120-r[1]))},(_,i)=>({loai:'GCN',so_pxk:'P'+(r[1]+i),ngay_xk:'2026-12-01',so_dong:1,sl:'1',kl:'1'})):[];
     return{data,error:null,count:q.opts&&q.opts.count?120:null};}
@@ -27,7 +28,7 @@ const pick = async v => { await ev(`(()=>{const r=document.querySelector('${X} i
 // ----- the dashboard is fetched once, and again only when it must be -----
 await ev(`showTab('baocao')`); await idle();
 const first = await n();
-ok('first open of Tổng quan: the dashboard calls, once each (10 for Tất cả: 7 + one lhx per sổ)', first === 10, first);
+ok('first open of Tổng quan: one call for the whole dashboard (bc_tong_quan)', first === 1 && (await ev(`rpcN[0].f`)) === 'bc_tong_quan', await ev(`rpcN`));
 await pick('tm');
 const tm = (await n()) - first;
 ok('Tháng report: one call', tm === 1, tm);
@@ -39,10 +40,10 @@ ok('Tháng report again: from memory too', (await n()) === first + tm);
 await pick('dash');
 const before = await n();
 await click(`${X} .dk-foot [data-act=reload]`); await idle();
-ok('"Tải lại" always refetches the whole dashboard', (await n()) - before === 10, (await n()) - before);
+ok('"Tải lại" always refetches the whole dashboard', (await n()) - before === 1, (await n()) - before);
 await ev(`bcCache.ttl=1`); await sleep(30);
 await ev(`document.querySelector('${X} [data-act=yr][data-d="-1"]').click()`); await ev(`document.querySelector('${X} [data-act=yr][data-d="1"]').click()`); await idle();
-ok('an expired entry (past the TTL) is fetched again', (await n()) - before - 10 > 0, (await n()) - before - 10);
+ok('an expired entry (past the TTL) is fetched again', (await n()) - before - 1 > 0, (await n()) - before - 1);
 await ev(`bcCache.ttl=300000`);
 ok('the TTL is 5 minutes', await ev(`bcCache.ttl`) === 300000);
 
@@ -50,14 +51,16 @@ ok('the TTL is 5 minutes', await ev(`bcCache.ttl`) === 300000);
 await ev(`bcStale()`);
 const b2 = await n();
 await ev(`window.cfg.delay=60;loadBc();loadBc();loadBc()`); await idle(); await ev(`window.cfg.delay=0`);
-ok('three loads started together share one set of calls', (await n()) - b2 === 10, (await n()) - b2);
+ok('three loads started together share one call', (await n()) - b2 === 1, (await n()) - b2);
 
-// ----- a Sổ change reuses what does not depend on it -----
+// ----- a Sổ change: one call per Sổ, and going back is served from memory -----
+// (the per-part reuse of the old calls is checked on the fallback path in dashboard.test.mjs)
 const b3 = await n();
 await ev(`(()=>{const e=document.querySelector('#bc-loai');e.value='GCN';e.dispatchEvent(new Event('change',{bubbles:true}))})()`); await idle();
-const sw = (await ev(`rpcN.slice(${b3})`)).map(x => x.f + ':' + x.args.p_loai + ':' + x.args.p_nhom);
-ok('Sổ XCT-only view asks again only for what depends on the Sổ (the all-sổ year donut and the GCN loại hình xuất are reused)', sw.length === 6 && !sw.includes('bc_xuat_theo_ngay:null:so') && !sw.includes('bc_xuat_theo_ngay:GCN:lhx'), sw);
+const sw = (await ev(`rpcN.slice(${b3})`)).map(x => x.f + ':' + x.args.p_loai);
+ok('Sổ GCN: one call', sw.join() === 'bc_tong_quan:GCN', sw);
 await ev(`(()=>{const e=document.querySelector('#bc-loai');e.value='';e.dispatchEvent(new Event('change',{bubbles:true}))})()`); await idle();
+ok('back to Tất cả: from memory, no call', (await n()) - b3 === 1, (await n()) - b3);
 
 // ----- database events -----
 await ev(`runHooks('login',me)`); await idle(); await ev(`rt.up()`);
@@ -66,7 +69,7 @@ await ev(`for(let i=0;i<5;i++)cxOnDb({t:'xuat_kho',op:'UPDATE',loai:'GCN'})`);
 await sleep(2000);
 ok('5 database events in 2 s: nothing is fetched yet (the window is 3 s)', (await n()) === b4, (await n()) - b4);
 await waitFor(`rpcN.length>${b4}`, 6000); await idle(); await sleep(300);
-ok('...then the visible Tổng quan is fetched once (all its calls, once)', (await n()) - b4 === 10, (await n()) - b4);
+ok('...then the visible Tổng quan is fetched once', (await n()) - b4 === 1, (await n()) - b4);
 ok('the window setting is 3 s', await ev(`collab.REFRESH_MS`) === 3000);
 
 await ev(`showTab('lsx')`); await idle();
@@ -76,10 +79,10 @@ await sleep(3600); await idle();
 ok('a database event while another tab is open: Báo cáo is not fetched', (await n()) === b5);
 const b6 = await n();
 await ev(`showTab('baocao')`); await idle();
-ok('...it is marked stale and fetched when opened', (await n()) - b6 === 10, (await n()) - b6);
+ok('...it is marked stale and fetched when opened', (await n()) - b6 === 1, (await n()) - b6);
 await ev(`showTab('lsx')`); await idle();
 await ev(`showTab('baocao')`); await idle();
-ok('opening Báo cáo again right after: no call', (await n()) - b6 === 10);
+ok('opening Báo cáo again right after: no call', (await n()) - b6 === 1);
 
 // ----- a hidden browser tab -----
 await ev(`Object.defineProperty(document,'visibilityState',{get:()=>'hidden',configurable:true})`);

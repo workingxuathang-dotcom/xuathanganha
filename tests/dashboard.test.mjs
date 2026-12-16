@@ -45,7 +45,11 @@ const INIT = `window.rpcLog=[];window.cfg={delay:null,err:false,lines:null};sess
 const DLINES=${JSON.stringify(L)}, LENH_X=${LENH_X}, S=a=>a.reduce((t,v)=>t+v,0);
 window.handle=function(q){ if(!q.t.startsWith('rpc:'))return{data:[],error:null,count:0};
   const a=q.args||{},f=q.t.slice(4),r=q.ops.find(o=>o[0]==='range');rpcLog.push({f,args:JSON.parse(JSON.stringify(a)),range:r?[r[1],r[2]]:null});
-  if(cfg.err)return{data:null,error:{message:'boom'}};
+  if(cfg.err)return{data:null,error:cfg.err===true?{message:'boom'}:cfg.err};
+  if(f==='bc_tong_quan')return cfg.noFn?{data:null,error:{code:'PGRST202',message:'Could not find the function public.bc_tong_quan(p_hom_nay, p_loai, p_nam) in the schema cache'}}:{data:tongQuan(a),error:null};
+  const all=answer(f,a);return{data:r?all.slice(r[1],r[2]+1):all,error:null,count:q.opts&&q.opts.count?all.length:null};};
+// one old report call -> its rows
+window.answer=function(f,a){
   const lines=cfg.lines||DLINES;
   const rows=lines.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&(a.p_tu==null||(x.d!=null&&x.d>=a.p_tu))&&(a.p_den==null||(x.d!=null&&x.d<=a.p_den)));
   const grp=(key,tenOf)=>{const g=new Map();rows.forEach(x=>{const k=key(x);if(!g.has(k))g.set(k,[]);g.get(k).push(x)});
@@ -60,7 +64,14 @@ window.handle=function(q){ if(!q.t.startsWith('rpc:'))return{data:[],error:null,
   else if(f==='bc_phieu'){const g=new Map();rows.filter(x=>x.pxk).forEach(x=>{const k=x.loai+'|'+x.pxk;if(!g.has(k))g.set(k,[]);g.get(k).push(x)});
     all=[...g.values()].map(xs=>({loai:xs[0].loai,so_pxk:xs[0].pxk,ngay_xk:xs[0].d,tham_chieu:null,ma_ct:xs[0].ct,ten_ct:xs[0].ten,loai_hinh_xuat:xs[0].lhx,so_dong:xs.length,sl:'1',kl:String(S(xs.map(x=>x.kl)))}))
       .sort((p,q)=>(q.ngay_xk||'').localeCompare(p.ngay_xk||'')||q.so_pxk.localeCompare(p.so_pxk));}
-  all=JSON.parse(JSON.stringify(all));return{data:r?all.slice(r[1],r[2]+1):all,error:null,count:q.opts&&q.opts.count?all.length:null};};
+  return JSON.parse(JSON.stringify(all));};
+// what supabase/018_bc_tong_quan.sql returns: the same rows as the old calls, in one object
+window.tongQuan=function(a){const sos=a.p_loai?[a.p_loai]:['XCT','DC','GCN'],y={p_tu:a.p_nam+'-01-01',p_den:a.p_nam+'-12-31'};
+  const day=n=>{const d=new Date(a.p_hom_nay+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+  const xn=(p_loai,p_nhom,r)=>answer('bc_xuat_theo_ngay',{p_loai,p_nhom,p_tu:null,p_den:null,...r});
+  return{days:xn(a.p_loai,'ngay'),soY:xn(null,'so',y),ctY:xn(a.p_loai,'ct',y),lhx:Object.fromEntries(sos.map(s=>[s,xn(s,'lhx',y)])),
+    ct30:xn(a.p_loai,'ct',{p_tu:day(-29),p_den:day(0)}),ct30p:xn(a.p_loai,'ct',{p_tu:day(-59),p_den:day(-30)}),
+    tong:answer('bc_tinh_hinh',{p_loai:a.p_loai,p_nhom:'tong'}),phieu:answer('bc_phieu',{p_loai:a.p_loai}).slice(0,8)};};
 `;
 
 const X = '#panel-baocao', DSH = X + ' .dash';
@@ -99,19 +110,11 @@ const loose = sels.flatMap(s => s.split(',').map(x => x.trim())).filter(x => !x.
 ok('dash.css: every selector starts with .dash (nothing leaks into the light app)', sels.length > 80 && !loose.length, loose);
 
 // ---------- RPC arguments ----------
-const sig = l => l.map(x => x.f + ' ' + JSON.stringify(Object.fromEntries(Object.entries(x.args).filter(([k]) => ['p_loai', 'p_nhom', 'p_tu', 'p_den', 'p_ma_ct'].includes(k))))).sort();
 const D30 = [addD(TODAY, -29), TODAY], D60 = [addD(TODAY, -59), addD(TODAY, -30)];
-const want = loai => [
-  'bc_tinh_hinh ' + JSON.stringify({ p_loai: loai, p_nhom: 'tong', p_ma_ct: null }),
-  'bc_phieu ' + JSON.stringify({ p_loai: loai, p_tu: null, p_den: null }),
-  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: null, p_den: null, p_nhom: 'ngay' }),
-  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: null, p_tu: YS, p_den: YE, p_nhom: 'so' }), // the donut shows all 3 sổ whatever the filter
-  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: YS, p_den: YE, p_nhom: 'ct' }),
-  ...(loai ? [loai] : SOS).map(s => 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: s, p_tu: YS, p_den: YE, p_nhom: 'lhx' })),
-  ...[D30, D60].map(([a, b]) => 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: a, p_den: b, p_nhom: 'ct' }))].sort();
-let got = sig(await sinceLog(n0));
-ok('Tất cả: one parallel set of calls; days (all time), sổ and Mã CT for the year, loại hình xuất per sổ, 30 / 60 days, % đã xuất, 8 latest phiếu', JSON.stringify(got) === JSON.stringify(want(null)), got);
-ok('the 8 latest phiếu are asked with range 0-7 (one page); the days are read page by page of 1000 until the end', await ev(`rpcLog.filter(x=>x.f==='bc_phieu').every(x=>JSON.stringify(x.range)==='[0,7]')&&rpcLog.filter(x=>x.args.p_nhom==='ngay').every(x=>JSON.stringify(x.range)==='[0,999]')`));
+const calls = l => l.map(x => [x.f, x.args]);
+const one = (loai, nam = CUR) => [['bc_tong_quan', { p_loai: loai, p_nam: nam, p_hom_nay: TODAY }]];
+let got = calls(await sinceLog(n0));
+ok('Tất cả: the whole screen is ONE call (bc_tong_quan), with the client\'s own date', JSON.stringify(got) === JSON.stringify(one(null)), got);
 ok('status line: Tổng quan năm N, cả 3 sổ', (await status()) === 'Tổng quan năm ' + CUR + ', cả 3 sổ.');
 
 // ---------- Khối lượng xuất, Tất cả ----------
@@ -281,10 +284,8 @@ ok('Tải lại asks the server again', (await nLog()) > n0 && (await count('.dk
 // ---------- one sổ ----------
 n0 = await nLog();
 await setVal('#bc-loai', 'DC'); await idle();
-got = sig(await sinceLog(n0));
-// the all-sổ donut and the DC loại hình xuất were fetched by the Tất cả load a moment ago: they come from memory (bcCache), not the server
-const fromMemory = x => x.startsWith('bc_xuat_theo_ngay {"p_loai":null') || x === 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: 'DC', p_tu: YS, p_den: YE, p_nhom: 'lhx' });
-ok('one sổ (DC): every call p_loai DC; what the Tất cả load already fetched (donut by sổ, DC loại hình xuất) is not asked again', JSON.stringify(got) === JSON.stringify(want('DC').filter(x => !fromMemory(x))), got);
+got = calls(await sinceLog(n0));
+ok('one sổ (DC): one call, p_loai DC', JSON.stringify(got) === JSON.stringify(one('DC')), got);
 h = await hero();
 ok('DC: hero = the DC year; nothing last year: "—" and "chưa có số liệu", never NaN / Infinity', h.big === tn(kl(YS, TODAY, 'DC')) + 'tấn' && h.pill === '— chưa có số liệu để so sánh' && h.vs === 'so với cùng kỳ 2025: chưa có số liệu' && !/NaN|Infinity/.test(await ev(`document.querySelector('${DSH}').textContent`)), h);
 sl = await slicesNow();
@@ -298,7 +299,7 @@ ok('XCT: no undated line of other sổ in the footnote (only its own)', (await t
 await setVal('#bc-loai', ''); await idle();
 
 // ---------- stale answer dropped ----------
-await ev(`cfg.delay=q=>q.t==='rpc:bc_xuat_theo_ngay'&&q.args.p_loai==null&&q.args.p_nhom==='ngay'?700:0`);
+await ev(`bcStale();cfg.delay=q=>q.t==='rpc:bc_tong_quan'&&q.args.p_loai==null?700:0`);
 await setVal('#bc-loai', ''); await setVal('#bc-loai', 'GCN'); await idle();
 h = await hero();
 ok('fast Sổ change: the slower Tất cả answer is dropped, GCN stays', h.big === tn(kl(YS, TODAY, 'GCN')) + 'tấn' && (await status()) === 'Tổng quan năm ' + CUR + ', sổ Gia công ngoài.', [h, await status()]);
@@ -323,10 +324,18 @@ await ev(`cfg.lines=[]`); await click(`${DSH} [data-act=reload]`); await idle();
 ok('nothing exported at all: "Chưa có dữ liệu xuất kho."', (await txt('.dk-msg')) === 'Chưa có dữ liệu xuất kho.' && (await count('.dk-hit')) === 0);
 await ev(`cfg.lines=DLINES.filter(x=>!x.d)`); await click(`${DSH} [data-act=reload]`); await idle();
 ok('only rows without Ngày XK: a message saying so, and the footnote counts them', (await txt('.dk-msg')).startsWith('Chưa có dòng xuất kho nào có Ngày XK') && (await txt('.dk-foot span')).includes('không gồm 3 dòng'), await txt('.dk-msg'));
+n0 = await nLog();
 await ev(`cfg.lines=null;cfg.err=true`); await click(`${DSH} [data-act=reload]`); await idle();
+got = (await sinceLog(n0)).map(x => x.f);
+ok('an error that is not "no such function" does not fall back to the old calls', got.join() === 'bc_tong_quan', got);
 ok('server error: Vietnamese message, dashboard cleared', /Lỗi máy chủ: boom/.test(await status()) && (await ev(`document.querySelector('${DSH}').innerHTML`)) === '', await status());
 await ev(`cfg.err=false`); await setVal('#bc-loai', ''); await idle();
 ok('and it recovers on the next load', (await count('.dk-hit')) === 12 && (await ev(`document.querySelector('${X} .status').classList.contains('error')`)) === false);
+n0 = await nLog();
+await ev(`cfg.err={code:'57014',message:'canceling statement due to statement timeout'};bcStale();loadBc()`); await idle();
+got = (await sinceLog(n0)).map(x => x.f);
+ok('a statement timeout is shown as an error, no fallback', got.join() === 'bc_tong_quan' && await ev(`document.querySelector('${X} .status').classList.contains('error')`), [got, await status()]);
+await ev(`cfg.err=false;loadBc()`); await idle();
 
 // ---------- accessibility ----------
 // Measured on the real composite: the box is a gradient, so each text / mark is checked against EVERY gradient stop (the lightest point of a blend never
@@ -394,4 +403,67 @@ ok('phone: the layout is one column (every card as wide as the box)', await ev(`
 await vp(1366, 768); await idle(); await ev(`fitTable()`);
 ok('other reports are still light and unaffected (Tình hình opens with the light table)', await (async () => { await click(`${X} input[name=bc][value=th]`); await idle(); return ev(`getComputedStyle(document.querySelector('${X} .table-wrap')).backgroundColor!=='rgb(42, 45, 94)'&&document.querySelector('${DSH}').hidden&&document.querySelectorAll('${X} .bc-body tbody tr').length>0`); })());
 ok('no console errors', app.errors().length === 0, app.logs);
+
+// ---------- a reload of a stale dashboard keeps the old numbers up until the new ones are there ----------
+await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+const fresh = async () => { await ev(`sessionStorage.clear()`); await app.load(); }; // the last report picked is remembered there
+await fresh(); await click('#tab-baocao'); await idle();
+const drawing = () => ev(`document.querySelector('${DSH}').classList.contains('dk-intro')`);
+ok('the first draw draws the charts in', await drawing());
+await ev(`document.querySelector('${DSH}').classList.remove('dk-intro');new Promise(r=>setTimeout(r,2500))`); // that intro is over
+const oldMv = await txt('.dk-mv'), oldBig = (await hero()).big;
+await ev(`cfg.lines=DLINES.concat([{loai:'XCT',d:'2026-12-13',pxk:'X9',ct:'CT-A',ten:'Công trình CT-A',lhx:'XUẤT CÔNG TRÌNH',kl:100000}]);
+  window.held=[];cfg.gate=q=>q.t.startsWith('rpc:bc_')?new Promise(r=>held.push(r)):null;bcStale();loadBc();0`); // what a database event does (collab.js)
+await app.waitFor(`held.length`);
+ok('while it reloads, the old numbers stay on screen (no blank box)', (await txt('.dk-mv')) === oldMv && (await hero()).big === oldBig && (await count('.dk-hit')) === 12);
+await ev(`cfg.gate=null;held.forEach(r=>r())`); await idle();
+ok('then they are replaced, without drawing in from zero again', (await hero()).big === tn(kl(YS, TODAY) + 100000) + 'tấn' && !(await drawing()), [await hero(), await drawing()]);
+await setVal('#bc-loai', 'XCT'); await idle();
+ok('another Sổ is another picture: it draws in as before', await drawing());
+
+// ---------- 018 not run yet: the old calls, once the server says it has no bc_tong_quan; same screen as with it ----------
+const sig = l => l.map(x => x.f + ' ' + JSON.stringify(Object.fromEntries(Object.entries(x.args).filter(([k]) => ['p_loai', 'p_nhom', 'p_tu', 'p_den', 'p_ma_ct'].includes(k))))).sort();
+const want = loai => [
+  'bc_tinh_hinh ' + JSON.stringify({ p_loai: loai, p_nhom: 'tong', p_ma_ct: null }),
+  'bc_phieu ' + JSON.stringify({ p_loai: loai, p_tu: null, p_den: null }),
+  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: null, p_den: null, p_nhom: 'ngay' }),
+  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: null, p_tu: YS, p_den: YE, p_nhom: 'so' }), // the donut shows all 3 sổ whatever the filter
+  'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: YS, p_den: YE, p_nhom: 'ct' }),
+  ...(loai ? [loai] : SOS).map(s => 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: s, p_tu: YS, p_den: YE, p_nhom: 'lhx' })),
+  ...[D30, D60].map(([a, b]) => 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: loai, p_tu: a, p_den: b, p_nhom: 'ct' }))].sort();
+const PARTS = ['.dk-hero', '.dk-kpis', '.dk-band', '.dk-c-kl', '.dk-c-cal', '.dk-c-ph'];
+const screen = () => ev(`[...${JSON.stringify(PARTS)}.map(s=>document.querySelector('${DSH} '+s).innerHTML),
+  document.querySelector('${DSH} .dk-foot span').textContent.replace(/\\d\\d:\\d\\d/,'')]`);
+async function tour() { // Tất cả (both ring views), one sổ, that sổ last year
+  const out = [await screen()];
+  await click(`${DSH} [data-seg=by] [data-v=lhx]`); out.push(await screen());
+  await setVal('#bc-loai', 'XCT'); await idle(); out.push(await screen());
+  await click(`${X} .toolbar[data-rep=dash] [data-act=yr][data-d="-1"]`); await idle(); out.push(await screen());
+  return out;
+}
+await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+await fresh(); await click('#tab-baocao'); await idle();
+const viaOne = await tour();
+got = calls(await sinceLog(0));
+ok('with bc_tong_quan: one call per screen (Tất cả, XCT, XCT last year), nothing else', JSON.stringify(got) === JSON.stringify([...one(null), ...one('XCT'), ...one('XCT', PRV)]), got);
+
+await fresh(); await ev(`cfg.noFn=true`); await click('#tab-baocao'); await idle();
+let l = await sinceLog(0);
+ok('without it (PGRST202): one try, then the old calls as before; days, sổ and Mã CT of the year, loại hình per sổ, 30 / 60 days, % đã xuất, 8 phiếu',
+  l[0].f === 'bc_tong_quan' && JSON.stringify(sig(l.slice(1))) === JSON.stringify(want(null)), sig(l));
+ok('the 8 latest phiếu are asked with range 0-7 (one page); the days are read page by page of 1000 until the end', await ev(`rpcLog.filter(x=>x.f==='bc_phieu').every(x=>JSON.stringify(x.range)==='[0,7]')&&rpcLog.filter(x=>x.args.p_nhom==='ngay').every(x=>JSON.stringify(x.range)==='[0,999]')`));
+ok('...silently: no error on the status line', (await status()) === 'Tổng quan năm ' + CUR + ', cả 3 sổ.' && await ev(`!document.querySelector('${X} .status').classList.contains('error')`));
+n0 = await nLog();
+await setVal('#bc-loai', 'XCT'); await idle();
+// the all-sổ donut and the XCT loại hình xuất were fetched by the Tất cả load a moment ago: they come from memory (bcCache), not the server
+const fromMemory = x => x.startsWith('bc_xuat_theo_ngay {"p_loai":null') || x === 'bc_xuat_theo_ngay ' + JSON.stringify({ p_loai: 'XCT', p_tu: YS, p_den: YE, p_nhom: 'lhx' });
+got = sig(await sinceLog(n0));
+ok('one sổ (XCT): every call p_loai XCT, what is already in memory is not asked again, the missing function is not tried again', JSON.stringify(got) === JSON.stringify(want('XCT').filter(x => !fromMemory(x))), got);
+await setVal('#bc-loai', ''); await idle();
+const viaOld = await tour();
+ok('both paths draw exactly the same screens (ring, KPI cards, summary, bars, calendar, phiếu, footnote)', JSON.stringify(viaOld) === JSON.stringify(viaOne),
+  viaOne.map((s, i) => s.map((x, j) => x === viaOld[i][j] ? null : [i, PARTS[j] || 'foot', x.slice(0, 200), viaOld[i][j].slice(0, 200)]).filter(Boolean)));
+await click(`${DSH} [data-act=reload]`); await idle();
+ok('the missing function was asked for once in this page', (await ev(`rpcLog.filter(x=>x.f==='bc_tong_quan').length`)) === 1);
+ok('no console errors (fallback session)', app.errors().length === 0, app.logs);
 await done();

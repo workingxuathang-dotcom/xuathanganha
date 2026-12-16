@@ -41,6 +41,7 @@ const TM=y=>(KL[y]||Array(12).fill(0)).map((k,i)=>({thang:i+1,so_phieu:k?2:0,so_
 window.handle=function(q){const has=(op)=>q.ops.find(o=>o[0]===op);
   if(q.t.startsWith('rpc:')){const a=q.args||{},r=has('range');
     rpcLog.push({f:q.t.slice(4),args:JSON.parse(JSON.stringify(a)),count:(q.opts&&q.opts.count)||null,range:r?[r[1],r[2]]:null});
+  if(q.t==='rpc:bc_tong_quan')return{data:null,error:{code:'PGRST202'},count:null};
     if(cfg.rpcErr&&q.t.startsWith('rpc:bc_'))return{data:null,error:cfg.rpcErr,count:null};
     const qq=s=>!a.p_q||s.toLowerCase().includes(a.p_q.toLowerCase());
     let all=[];

@@ -34,25 +34,45 @@ const sparkLine = vals => { const mx = Math.max(0, ...vals) || 1;
     vals.map((v, i) => (i / (vals.length - 1) * 120).toFixed(1) + ',' + (37 - v / mx * 33).toFixed(1)).join(' ') + '"/></svg>'; };
 
 // ---------- data ----------
-// One call for every dated day ever (p_tu / p_den null): weeks, months, years, the calendar and every change line are sums of it.
+// The whole screen is ONE call, bc_tong_quan (supabase/018_bc_tong_quan.sql): one pass over the data, the same rows as the old calls.
+// days: every dated day ever; weeks, months, years, the calendar and every change line are sums of it.
 // The rows without Ngày XK come back as one row with nhom null: counted in the footnote, in no chart.
 // Tất cả: p_loai null for the days, Mã CT and the sổ donut; Loại hình xuất per sổ, so each loại hình can take the colour of its sổ.
+let oneCall = true; // false once the server says it has no bc_tong_quan (018 not run yet): not asked again until the page is reloaded
+const noFunction = e => e.code === 'PGRST202' || /could not find the function/i.test(e.message || '');
 async function dashLoad(loai, nam) {
+  const tod = isoToday(), sos = loai ? [loai] : SOK;
+  if (oneCall) {
+    const a = { p_loai: loai, p_nam: nam, p_hom_nay: tod };
+    const p = bcMemo('bc_tong_quan' + JSON.stringify(a), () => Promise.resolve(db.rpc('bc_tong_quan', a)).then(r => { if (r.error) throw r.error; return r.data; }));
+    try { return dashData(loai, nam, tod, sos, p.at, await p); }
+    catch (e) { if (!noFunction(e)) throw e; oneCall = false; }
+  }
+  return dashLoadOld(loai, nam, tod, sos);
+}
+
+// The 8 to 10 calls bc_tong_quan replaces, for a server that does not have it yet.
+async function dashLoadOld(loai, nam, tod, sos) {
   const used = []; // the calls this screen is made of (bcMemo: kept in memory, shared while in flight); the oldest one dates the numbers
   const rpc = (f, a) => { const p = bcMemo(f + JSON.stringify(a), () => fetchAll(() => db.rpc(f, a))); used.push(p); return p; };
-  const tod = isoToday(), sos = loai ? [loai] : SOK, year = { p_tu: nam + '-01-01', p_den: nam + '-12-31' };
+  const year = { p_tu: nam + '-01-01', p_den: nam + '-12-31' };
   const xn = (l, nhom, r = year) => rpc('bc_xuat_theo_ngay', { p_loai: l, p_tu: r.p_tu, p_den: r.p_den, p_nhom: nhom });
   const [days, soY, ctY, lhx, ct30, ct30p, tong, phieu] = await Promise.all([
     xn(loai, 'ngay', { p_tu: null, p_den: null }), xn(null, 'so'), xn(loai, 'ct'), Promise.all(sos.map(s => xn(s, 'lhx'))),
     xn(loai, 'ct', { p_tu: addD(tod, -29), p_den: tod }), xn(loai, 'ct', { p_tu: addD(tod, -59), p_den: addD(tod, -30) }),
     rpc('bc_tinh_hinh', { p_loai: loai, p_nhom: 'tong', p_q: '', p_chi_con: false, p_ma_ct: null }),
     (() => { const a = { p_loai: loai, p_tu: null, p_den: null, p_q: '' }, p = bcMemo('bc_phieu8' + JSON.stringify(a), () => Promise.resolve(db.rpc('bc_phieu', a).range(0, 7)).then(r => { if (r.error) throw r.error; return r.data; })); used.push(p); return p; })()]);
+  return dashData(loai, nam, tod, sos, Math.min(...used.map(p => p.at)), { days, soY, ctY, lhx: Object.fromEntries(sos.map((s, i) => [s, lhx[i]])), ct30, ct30p, tong, phieu });
+}
+
+// The rows, from either way of asking, to what renderDash draws. at: when the (oldest) numbers were fetched.
+function dashData(loai, nam, tod, sos, at, raw) {
   const nums = rs => rs.map(r => { for (const k in r) if (/^(kl|sl|so_dong|so_phieu|(kl|sl)_\w+)$/.test(k) && r[k] != null) r[k] = Number(r[k]); return r; });
-  const dd = nums(days), cnt = rs => new Set(nums(rs).filter(r => r.nhom).map(r => r.nhom)).size;
+  const dd = nums(raw.days), cnt = rs => new Set(nums(rs).filter(r => r.nhom).map(r => r.nhom)).size;
   const und = dd.find(r => !r.nhom);
-  return { loai, nam, tod, sos, at: Math.min(...used.map(p => p.at)), days: dd.filter(r => r.nhom).map(r => ({ d: r.nhom.slice(0, 10), k: r.kl, p: r.so_phieu })).sort((a, b) => a.d < b.d ? -1 : 1),
-    und: { n: und ? und.so_dong : 0, k: und ? und.kl : 0 }, soY: nums(soY), ctY: nums(ctY), lhx: Object.fromEntries(sos.map((s, i) => [s, nums(lhx[i])])),
-    c30: cnt(ct30), c30p: cnt(ct30p), tong: nums(tong)[0] || {}, phieu: nums(phieu) };
+  return { loai, nam, tod, sos, at, days: dd.filter(r => r.nhom).map(r => ({ d: r.nhom.slice(0, 10), k: r.kl, p: r.so_phieu })).sort((a, b) => a.d < b.d ? -1 : 1),
+    und: { n: und ? und.so_dong : 0, k: und ? und.kl : 0 }, soY: nums(raw.soY), ctY: nums(raw.ctY), lhx: Object.fromEntries(sos.map(s => [s, nums(raw.lhx[s])])),
+    c30: cnt(raw.ct30), c30p: cnt(raw.ct30p), tong: nums(raw.tong)[0] || {}, phieu: nums(raw.phieu) };
 }
 
 function dashClear() {
@@ -363,9 +383,10 @@ function countUp(root) {
     step();
   });
 }
-let introDone = false;
 function renderDash(d) {
   const b = box(), now = new Date(d.at); // when the numbers were fetched
+  // the same Sổ and year are already on screen (a reload of stale numbers, "Tải lại"): swapped in place, not drawn in from 0 again
+  const same = st.d && st.d.loai === d.loai && st.d.nam === d.nam && b.querySelector('.dk-ring');
   dashClear();
   Object.assign(bc, { rows: [], cols: [] }); // the block copy has no table behind it here
   if (cellSel.key === 'baocao') cellSel.a = null;
@@ -377,10 +398,9 @@ function renderDash(d) {
   const foot = '<p class="dk-foot"><span>Số liệu lúc ' + hhmm(d.at) + ' ' + vnDate(now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate())) + '.' +
     (d.und.n ? ' Khối lượng theo thời gian không gồm ' + INT.format(d.und.n) + ' dòng xuất kho chưa có Ngày XK (' + T(d.und.k) + ').' : '') + '</span>' +
     '<button class="dk-btn" type="button" data-act="reload">Tải lại</button></p>';
-  const first = !b.querySelector('.dk-ring'); // nothing drawn yet: the intro starts from 0 now, not from the moment the tab was clicked
   b.innerHTML = yearHas ? SKEL() + foot : msg(d, d.nam) + foot;
   wire(b);
-  if (yearHas && (first || !introDone)) { introDone = true; introOn(); }
+  if (yearHas && !same) introOn(); // a new picture: the intro starts from 0 now, not from the moment the tab was clicked
   else if (b.classList.contains('dk-intro')) b.style.setProperty('--el', (Date.now() - introAt) / 1000 + 's'); // a redraw mid-intro continues the same timeline instead of restarting it
   if (!yearHas) return fitTable();
   segs(); renderKL(); renderCal(); renderSum(); renderRing(); renderPh();
