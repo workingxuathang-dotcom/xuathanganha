@@ -2,7 +2,8 @@
 --
 -- It refuses to run when lenh_sx holds any row this file did not make (so_lenh_sx not starting with 'TEST-').
 -- Each Run adds one batch of 25,000 Mã STT (= 25,000 Lệnh SX + 25,000 Bàn giao + 25,000 Xuất kho rows) and shows the
--- database size. Press Run again until the result says DỪNG. It stops adding at 400 MB, so it stays under 450 MB.
+-- database size. Press Run again until the result says DỪNG. It stops adding at 440 MB (about 450 MB in the end). The insert audit trigger is switched off while adding,
+-- so the space is data, not audit log.
 -- Paste the WHOLE file into the SQL editor and Run.
 set statement_timeout = 0;
 
@@ -14,9 +15,10 @@ begin
   if exists (select 1 from public.lenh_sx where coalesce(so_lenh_sx, '') not like 'TEST-%') then
     raise exception 'DỪNG: database này có dữ liệu thật, không chạy file test ở đây.';
   end if;
-  if pg_database_size(current_database()) >= 400 * 1024 * 1024 then
+  if pg_database_size(current_database()) >= 440 * 1024 * 1024 then
     return; -- full enough
   end if;
+  alter table public.lenh_sx disable trigger audit_ins; alter table public.ban_giao disable trigger audit_ins; alter table public.xuat_kho disable trigger audit_ins;
   select count(*) into start from public.lenh_sx;
 
   insert into public.lenh_sx (loai, ma_stt, so_lenh_sx, ngay_ban_hanh, so_lan_ban_hanh, ma_ct, ten_ct, hang_muc,
@@ -40,13 +42,14 @@ begin
     'Xuất công trình', 'Xuất bán', null, 'LX-' || (n / 30), 'Đội ' || (n % 14), '51C-' || (10000 + n % 90000),
     'Người lập ' || (n % 6), 'Thủ kho ' || (n % 4)
   from generate_series(start + 1, start + batch) n;
+  alter table public.lenh_sx enable trigger audit_ins; alter table public.ban_giao enable trigger audit_ins; alter table public.xuat_kho enable trigger audit_ins;
 end $$;
 
 analyze public.lenh_sx;
 analyze public.ban_giao;
 analyze public.xuat_kho;
 
-select case when pg_database_size(current_database()) >= 400 * 1024 * 1024 then 'DỪNG: đủ rồi' else 'Bấm Run lần nữa' end as viec_tiep,
+select case when pg_database_size(current_database()) >= 440 * 1024 * 1024 then 'DỪNG: đủ rồi' else 'Bấm Run lần nữa' end as viec_tiep,
        pg_size_pretty(pg_database_size(current_database())) as dung_luong,
        (select count(*) from public.lenh_sx) as dong_lenh_sx,
        (select count(*) from public.ban_giao) as dong_ban_giao,
