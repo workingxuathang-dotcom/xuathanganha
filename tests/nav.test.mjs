@@ -258,4 +258,13 @@ ok('print media: sidebar, backdrop and top bar not shown; the preview is not cut
 await shot('87-print-phieu.png');
 await send('Emulation.setEmulatedMedia', { media: '' }); await idle();
 ok('no console errors', app.errors().length === 0, app.logs);
+// ---------- every screen has its own address ----------
+await ev(`showTab('lsx')`); await ev(`showTab('baocao')`);
+ok('the address names the screen', (await ev(`location.hash`)) === '#/bao-cao', await ev(`location.hash`));
+await ev(`history.back()`); await new Promise(r => setTimeout(r, 300));
+ok('Back returns to the previous screen', (await ev(`state.tab+' '+location.hash`)) === 'lsx #/lenh-sx', await ev(`state.tab+' '+location.hash`));
+await ev(`location.hash='#/xuat-kho'`); await new Promise(r => setTimeout(r, 300));
+ok('typing an address opens that screen', (await ev(`state.tab`)) === 'xk' && await ev(`!document.getElementById('panel-xk').hidden`));
+await ev(`location.hash='#/khong-co'`); await new Promise(r => setTimeout(r, 300));
+ok('an unknown address changes nothing', (await ev(`state.tab`)) === 'xk');
 await done();

@@ -97,8 +97,14 @@ const PAGE_CSS = {
   phieu: '@page { size: A4 landscape; margin: 1.3cm 0.6cm 1cm; }',
   bangke: '@page { size: A4 landscape; margin: 1.3cm 0.6cm 1cm; }'
 };
+// Each screen has its own address (#/bao-cao): F5 keeps the screen, Back works, the link can be saved. A hash, so file:// works too.
+const SLUG = { lsx: 'lenh-sx', bg: 'ban-giao', xk: 'xuat-kho', phieu: 'in-phieu', bangke: 'in-bang-ke', baocao: 'bao-cao',
+  luongcv: 'luong-cong-viec', huongdan: 'huong-dan', nguoidung: 'nguoi-dung', nhatky: 'nhat-ky' };
+const tabFromHash = () => Object.keys(SLUG).find(t => location.hash === '#/' + SLUG[t]);
+addEventListener('hashchange', () => { const t = tabFromHash(); if (t && state.user && t !== state.tab) showTab(t); });
 function showTab(tab) {
   state.tab = tab;
+  if (state.user && location.hash !== '#/' + SLUG[tab]) history[tabFromHash() ? 'pushState' : 'replaceState'](null, '', '#/' + SLUG[tab]);
   const ln = LINES.find(l => l.id === state.line), ph = !!NAV[tab].line && !ln.ready; // a line without data yet: the shared placeholder instead of the screen
   $$('.nav-item').forEach(t => { if (t.dataset.tab === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   $$('.panel').forEach(p => { p.hidden = p.id !== 'panel-' + (ph ? 'tc' : tab); });
@@ -204,6 +210,7 @@ function setAdm(on, keep) {
 const navList = () => $$('.side-nav .nav-item, .side-nav .mod-toggle').filter(e => e.offsetParent && !e.closest('[inert]'));
 
 function setupNav() {
+  state.tab = tabFromHash() || state.tab; // opened or reloaded on a screen's address
   const nav = $('.side-nav'), body = document.body, mini = $('#side-mini'), sw = $('#linesw');
   sw.innerHTML = LINES.map(l => '<button class="line-opt" type="button" role="radio" data-line="' + l.id + '" aria-label="' + l.label + '" title="' + l.label + '">' +
     svg(l.icon) + '<span class="lbl">' + l.label + '</span></button>').join('');
