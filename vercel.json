@@ -8,6 +8,15 @@
     { "source": "/(.*)", "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },
       { "key": "Referrer-Policy", "value": "no-referrer" }
+    ] },
+    { "source": "/(.*)\\.(js|css)", "has": [{ "type": "query", "key": "v" }], "headers": [
+      { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+    ] },
+    { "source": "/img/(.*)", "headers": [
+      { "key": "Cache-Control", "value": "public, max-age=604800" }
+    ] },
+    { "source": "/tieu-de.jpg", "headers": [
+      { "key": "Cache-Control", "value": "public, max-age=86400" }
     ] }
   ]
 }

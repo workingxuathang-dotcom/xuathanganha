@@ -6,13 +6,16 @@
 <title>Kho TP-BTP</title>
 <link rel="icon" href="data:,">
 <!-- CACHE BUSTING: the number after ?v= (a date plus a letter) must be BUMPED ON EVERY DEPLOY, in every URL below, or browsers keep serving the old
-     file. Not versioned on purpose: config.js (rarely changes), dash.css, the CDN script. -->
-<link rel="stylesheet" href="style.css?v=20261216l">
-<link rel="stylesheet" href="shell.css?v=20261216l">
-<link rel="stylesheet" href="dash.css">
-<link rel="stylesheet" href="admin.css?v=20261216l">
-<link rel="stylesheet" href="collab.css?v=20261216l">
-<link rel="stylesheet" href="login.css?v=20261216l">
+     file. EVERY local script / stylesheet here must carry ?v=: vercel.json caches a URL that has ?v= for a year (immutable), so a changed
+     file with an unchanged ?v= is never fetched again. Only the CDN script (pinned version) has none. -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://anysihaoxravcfskasqj.supabase.co" crossorigin>
+<link rel="stylesheet" href="style.css?v=20261216m">
+<link rel="stylesheet" href="shell.css?v=20261216m">
+<link rel="stylesheet" href="dash.css?v=20261216m">
+<link rel="stylesheet" href="admin.css?v=20261216m">
+<link rel="stylesheet" href="collab.css?v=20261216m">
+<link rel="stylesheet" href="login.css?v=20261216m">
 <style id="page-style"></style>
 </head>
 <body>
@@ -93,7 +96,7 @@
   </section>
   <!-- Hướng dẫn sử dụng: the static user guide (huong-dan.html, pictures in img/guide/); it needs no data. Its ?v= is bumped with the others. -->
   <section class="panel" id="panel-huongdan" aria-labelledby="tab-huongdan" hidden>
-    <div class="flow-wrap"><iframe src="huong-dan.html?v=20261216l" title="Hướng dẫn sử dụng" loading="lazy"></iframe></div>
+    <div class="flow-wrap"><iframe src="huong-dan.html?v=20261216m" title="Hướng dẫn sử dụng" loading="lazy"></iframe></div>
   </section>
   <!-- One shared placeholder for every screen of a product line that has no data yet (see LINES in app.js) -->
   <section class="panel" id="panel-tc" aria-labelledby="tc-title" hidden>
@@ -119,17 +122,17 @@
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="config.js"></script>
+<script src="config.js?v=20261216m"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
-<script src="core.js?v=20261216l"></script>
-<script src="lists.js?v=20261216l"></script>
-<script src="entry.js?v=20261216l"></script>
-<script src="print.js?v=20261216l"></script>
-<script src="baocao.js?v=20261216l"></script>
-<script src="dash.js?v=20261216l"></script>
-<script src="admin.js?v=20261216l"></script>
-<script src="collab.js?v=20261216l"></script>
-<script src="login.js?v=20261216l"></script>
-<script src="app.js?v=20261216l"></script>
+<script src="core.js?v=20261216m"></script>
+<script src="lists.js?v=20261216m"></script>
+<script src="entry.js?v=20261216m"></script>
+<script src="print.js?v=20261216m"></script>
+<script src="baocao.js?v=20261216m"></script>
+<script src="dash.js?v=20261216m"></script>
+<script src="admin.js?v=20261216m"></script>
+<script src="collab.js?v=20261216m"></script>
+<script src="login.js?v=20261216m"></script>
+<script src="app.js?v=20261216m"></script>
 </body>
 </html>
