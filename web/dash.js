@@ -339,7 +339,10 @@ const SKEL = () => '<div class="dk">' +
 const msg = (d, nam) => '<p class="dk-msg" role="note">' + (d.days.length || !d.und.n ? 'Chưa có dữ liệu xuất kho' + (d.days.length ? ' năm ' + nam : '') + (d.loai ? ' trong sổ ' + esc(SO[d.loai]) : '') + '.'
   : 'Chưa có dòng xuất kho nào có Ngày XK' + (d.loai ? ' trong sổ ' + esc(SO[d.loai]) : '') + ', nên chưa vẽ được biểu đồ.') + '</p>';
 
-let introDone = false; // the chart animation plays once, the first time the dashboard is drawn after the page loads
+let introT; // the charts draw themselves for 3 s each time the Báo cáo tab is opened (and on the first draw)
+function introOn() { const b = box(); if (!b) return; b.classList.add('dk-intro'); clearTimeout(introT); introT = setTimeout(() => b.classList.remove('dk-intro'), 3000); }
+HOOKS.tab.push(tab => { if (tab === 'baocao') introOn(); });
+let introDone = false;
 function renderDash(d) {
   const b = box(), now = new Date();
   dashClear();
@@ -355,7 +358,7 @@ function renderDash(d) {
     '<button class="dk-btn" type="button" data-act="reload">Tải lại</button></p>';
   b.innerHTML = yearHas ? SKEL() + foot : msg(d, d.nam) + foot;
   wire(b);
-  if (yearHas && !introDone) { introDone = true; b.classList.add('dk-intro'); setTimeout(() => b.classList.remove('dk-intro'), 3000); }
+  if (yearHas && !introDone) { introDone = true; introOn(); }
   if (!yearHas) return fitTable();
   segs(); renderKL(); renderCal(); renderSum(); renderRing(); renderPh();
   fitTable();
