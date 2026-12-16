@@ -27,7 +27,7 @@ commit;
 select (select count(*) from public.lenh_sx where ma_stt like 'ZT%') as con_lai_lenh_sx,
        (select count(*) from public.xuat_kho where ma_stt like 'ZT%') as con_lai_xuat_kho,
        (select count(*) from public.ban_giao where ma_stt like 'ZT%') as con_lai_ban_giao,
-       (select string_agg(distinct tgname || '=' || tgenabled, ', ') from pg_trigger
+       (select string_agg(distinct tgname || '=' || tgenabled::text, ', ') from pg_trigger
          where tgname in ('audit_row', 'kho_broadcast_del') and not tgisinternal) as triggers;
 
 -- vacuum full public.xuat_kho;
