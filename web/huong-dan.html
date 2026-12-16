@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn sử dụng Kho TP-BTP</title>
+<!-- Hướng dẫn sử dụng: a static page (no data, no scripts), shown in an iframe by the "Hướng dẫn sử dụng" tab of index.html, or opened on its own.
+     The pictures are in img/guide/ (made by tools/guide-shots.mjs); the red numbers over them are <span class="mk"> placed in percent of the picture,
+     so the picture itself stays clean and the numbers are real text. Relative paths only: works from file:// and Live Server. -->
+<style>
+html { --ink: #18222c; --muted: #414d59; --rule: #c6ced6; --accent: #1f4e79; --tint: #e4ecf4; --mk: #c4161c; --warn: #8a4a06; --warn-tint: #fdf1de; }
+* { box-sizing: border-box; }
+html { font-size: 16px; scroll-behavior: auto; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body { margin: 0; background: #fff; color: var(--ink); font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.6; }
+a { color: var(--accent); text-underline-offset: .15em; }
+a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.page { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: 2.25rem; max-width: 76rem; margin: 0 auto; padding: 1.25rem 1.5rem 3rem; }
+
+/* the table of contents: stays in view while the guide scrolls */
+.toc { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; padding: .9rem 1rem 1rem; border: 1px solid var(--rule); border-radius: 12px; background: #f6f8fa; font-size: .9375rem; }
+.toc h2 { margin: 0 0 .5rem; font-size: 1rem; }
+.toc ol { margin: 0; padding: 0; list-style: none; counter-reset: toc; }
+.toc li { counter-increment: toc; }
+.toc a { display: flex; gap: .55rem; padding: .3rem .4rem; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; }
+.toc a::before { content: counter(toc); flex: none; width: 1.4rem; font-weight: 700; color: var(--accent); text-align: right; }
+.toc a:hover { background: var(--tint); }
+
+main { min-width: 0; max-width: 54rem; }
+h1 { margin: 0 0 .4rem; font-size: 2rem; line-height: 1.2; }
+.lead { margin: 0 0 1.5rem; font-size: 1.0625rem; color: var(--muted); }
+section { counter-increment: sec; padding-top: .5rem; margin-top: 2.25rem; border-top: 3px solid var(--accent); }
+section h2 { display: flex; gap: .6rem; align-items: baseline; margin: .35rem 0 .6rem; font-size: 1.5rem; line-height: 1.25; scroll-margin-top: 1rem; }
+section h2::before { content: counter(sec); flex: none; min-width: 1.6rem; color: var(--accent); }
+main { counter-reset: sec; }
+h3 { margin: 1.6rem 0 .4rem; font-size: 1.1875rem; line-height: 1.3; }
+p { margin: .5rem 0; }
+ul, ol { margin: .5rem 0; padding-left: 1.4rem; }
+li { margin: .25rem 0; }
+
+/* names of buttons and boxes, as they are written on the screen */
+b.ui { padding: .02em .35em; border-radius: 4px; background: var(--tint); font-weight: 600; white-space: nowrap; }
+b.ui.wrap { white-space: normal; }
+q { quotes: "“" "”"; }
+kbd { display: inline-block; min-width: 1.6em; padding: .05em .4em; border: 1px solid var(--field, #7d8995); border-bottom-width: 2px; border-radius: 4px; background: #fff; font: inherit; font-size: .9em; text-align: center; }
+
+/* numbered steps: a real sequence, so numbers are right here */
+ol.steps { list-style: none; counter-reset: st; padding-left: 0; }
+ol.steps > li { counter-increment: st; position: relative; padding-left: 2.5rem; margin: .65rem 0; }
+ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: .1rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: .9rem; font-weight: 700; line-height: 1.7rem; text-align: center; }
+
+.note { margin: 1rem 0; padding: .6rem .9rem; border: 1px solid var(--rule); border-left: 5px solid var(--accent); border-radius: 6px; background: #f6f8fa; }
+.note.warn { border-color: #e0b878; border-left-color: var(--warn); background: var(--warn-tint); }
+.note > strong:first-child { margin-right: .3rem; }
+.note p:first-child { margin-top: 0; } .note p:last-child { margin-bottom: 0; }
+
+/* pictures with numbered markers */
+figure.shot { margin: 1.1rem 0 1.6rem; }
+.frame { position: relative; margin: 0 11px; line-height: 0; }
+.frame img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 8px; background: #eceff2; }
+.mk { position: absolute; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50%; background: var(--mk); color: #fff; font-size: .8125rem; font-weight: 700; line-height: 22px; text-align: center; box-shadow: 0 0 0 2px #fff, 0 1px 5px rgba(0, 0, 0, .45); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+figcaption { margin: .5rem 11px 0; font-size: .9375rem; color: var(--muted); }
+ol.legend { list-style: none; counter-reset: lg; margin: .5rem 11px 0; padding: 0; display: grid; gap: .15rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); font-size: .9375rem; }
+ol.legend li { counter-increment: lg; position: relative; margin: 0; padding-left: 1.9rem; }
+ol.legend li::before { content: counter(lg); position: absolute; left: 0; top: .1rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--mk); color: #fff; font-size: .75rem; font-weight: 700; line-height: 1.3rem; text-align: center; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+
+table.keys { width: 100%; border-collapse: collapse; margin: .6rem 0 1rem; font-size: .9688rem; }
+table.keys th, table.keys td { padding: .4rem .6rem; border: 1px solid var(--rule); text-align: left; vertical-align: top; }
+table.keys th { background: var(--tint); }
+table.keys td:first-child { white-space: nowrap; }
+
+dl.faq { margin: .6rem 0; }
+dl.faq dt { margin-top: 1rem; font-weight: 700; }
+dl.faq dd { margin: .2rem 0 0; }
+
+.top { display: inline-block; margin-top: 1rem; font-size: .9375rem; }
+
+@media (max-width: 860px) {
+  .page { display: block; padding: .9rem 1rem 2.5rem; }
+  .toc { position: static; max-height: none; margin-bottom: 1rem; }
+  .toc ol { columns: 2 13rem; column-gap: 1rem; }
+  h1 { font-size: 1.6rem; }
+  section h2 { font-size: 1.3rem; }
+  .mk { width: 18px; height: 18px; font-size: .6875rem; line-height: 18px; }
+  .frame, figcaption, ol.legend { margin-inline: 9px; }
+  .frame { margin-inline: 9px; }
+  table.keys td:first-child { white-space: normal; }
+}
+@media print {
+  body { font-size: 11pt; }
+  .page { display: block; max-width: none; padding: 0; }
+  .toc { position: static; max-height: none; border: 0; background: none; padding: 0; margin-bottom: 1rem; }
+  .toc ol { columns: 2; }
+  .top { display: none; }
+  a { color: inherit; text-decoration: none; }
+  section h2 { break-after: avoid; }
+  figure.shot, .note, table.keys tr { break-inside: avoid; }
+  b.ui { background: none; border: 1px solid var(--rule); }
+}
+</style>
+</head>
+<body id="top">
+<div class="page">
+
+<nav class="toc" aria-label="Mục lục">
+  <h2>Mục lục</h2>
+  <ol>
+    <li><a href="#s-dang-nhap">Đăng nhập và đăng xuất</a></li>
+    <li><a href="#s-san-pham-so">Chọn dòng sản phẩm và chọn sổ</a></li>
+    <li><a href="#s-lenh-sx">Lệnh SX</a></li>
+    <li><a href="#s-ban-giao-xuat-kho">Bàn giao và Xuất kho</a></li>
+    <li><a href="#s-nhap-nhanh">Nhập nhanh bằng bàn phím và dán từ Excel</a></li>
+    <li><a href="#s-cung-luc">Làm việc cùng lúc nhiều người</a></li>
+    <li><a href="#s-in">In bảng kê và phiếu xuất kho</a></li>
+    <li><a href="#s-bao-cao">Báo cáo</a></li>
+    <li><a href="#s-quan-tri">Quản trị (dành cho quản trị viên)</a></li>
+    <li><a href="#s-meo">Mẹo và lỗi thường gặp</a></li>
+  </ol>
+</nav>
+
+<main>
+<header>
+  <h1>Hướng dẫn sử dụng Kho TP-BTP</h1>
+  <p class="lead">Dành cho thủ kho và nhân viên nhập liệu. Mỗi mục có các bước ngắn và ảnh minh họa. Tên nút và tên ô nhập được in <b class="ui">đậm như thế này</b>, đúng như trên màn hình. Ảnh dùng dữ liệu mẫu nên số liệu của bạn sẽ khác.</p>
+</header>
+
+<section id="s-dang-nhap" aria-labelledby="h-dang-nhap">
+  <h2 id="h-dang-nhap">Đăng nhập và đăng xuất</h2>
+  <h3>Đăng nhập</h3>
+  <ol class="steps">
+    <li>Mở trang Kho TP-BTP. Màn hình <b class="ui wrap">Chào mừng trở lại</b> hiện ra.</li>
+    <li>Gõ <b class="ui">Tên đăng nhập hoặc e-mail</b>. Nếu quản trị viên cấp cho bạn tên đăng nhập (ví dụ <code>an.nguyen</code>) thì chỉ cần gõ tên đó. Nếu được cấp e-mail thì gõ cả e-mail.</li>
+    <li>Gõ <b class="ui">Mật khẩu</b>, rồi bấm <b class="ui">Đăng nhập</b>.</li>
+  </ol>
+  <figure class="shot" id="hinh-01">
+      <div class="frame">
+        <img src="img/guide/01-dang-nhap.webp" width="1280" height="720" alt="Màn hình đăng nhập: ô Tên đăng nhập hoặc e-mail, ô Mật khẩu và nút Đăng nhập, mỗi chỗ có một số đỏ." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:50.0%;top:55.3%">1</span>
+          <span class="mk" aria-hidden="true" style="left:50.0%;top:67.4%">2</span>
+          <span class="mk" aria-hidden="true" style="left:61.7%;top:71.5%">3</span>
+      </div>
+      <figcaption><strong>Hình 1.</strong> Màn hình đăng nhập. <a href="img/guide/01-dang-nhap.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 1">
+        <li>Ô <b class="ui">Tên đăng nhập hoặc e-mail</b>.</li>
+        <li>Ô <b class="ui">Mật khẩu</b>.</li>
+        <li>Nút <b class="ui">Đăng nhập</b>.</li>
+      </ol>
+    </figure>
+  <p>Gõ sai thì dòng chữ đỏ <q>Sai email hoặc mật khẩu.</q> hiện dưới ô nhập. Gõ lại cho đúng. Quên mật khẩu thì nhờ quản trị viên đặt lại (mục 9).</p>
+  <h3>Đăng xuất</h3>
+  <p>Bấm <b class="ui">Đăng xuất</b> ở góc trên bên phải. Nếu còn dòng đang nhập chưa lưu, máy hỏi <q>Còn N dòng đang nhập chưa lưu. Vẫn đăng xuất?</q>. Chọn hủy (Cancel) để ở lại, lưu các dòng rồi hãy đăng xuất.</p>
+  <div class="note">
+    <p><strong>Phiên hết hạn.</strong> Khi hết phiên, máy báo <q>Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.</q> Đăng nhập lại bằng đúng tài khoản cũ thì các dòng bạn đang nhập vẫn còn nguyên.</p>
+  </div>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-san-pham-so" aria-labelledby="h-san-pham-so">
+  <h2 id="h-san-pham-so">Chọn dòng sản phẩm và chọn sổ</h2>
+  <figure class="shot" id="hinh-02">
+      <div class="frame">
+        <img src="img/guide/02-man-hinh-chinh.webp" width="1280" height="720" alt="Màn hình chính của ứng dụng, sổ Xuất công trình, trang Lệnh SX. Bốn số đỏ chỉ: nút chọn dòng sản phẩm, menu chức năng bên trái, ô chọn Sổ ở trên và nút Đăng xuất." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:17.0%;top:9.0%">1</span>
+          <span class="mk" aria-hidden="true" style="left:17.1%;top:25.8%">2</span>
+          <span class="mk" aria-hidden="true" style="left:71.5%;top:3.5%">3</span>
+          <span class="mk" aria-hidden="true" style="left:94.6%;top:7.8%">4</span>
+      </div>
+      <figcaption><strong>Hình 2.</strong> Màn hình chính: thanh bên trái, ô chọn sổ ở trên, nút Đăng xuất ở góc phải. <a href="img/guide/02-man-hinh-chinh.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 2">
+        <li>Chọn dòng sản phẩm: <b class="ui">Cấu kiện</b> hoặc <b class="ui">Thép cắt</b>.</li>
+        <li>Menu chức năng: <b class="ui">Lệnh SX</b>, <b class="ui">Bàn giao</b>, <b class="ui">Xuất kho</b>, <b class="ui">Báo cáo</b>, <b class="ui">Luồng công việc</b>, <b class="ui">Hướng dẫn sử dụng</b>.</li>
+        <li>Chọn <b class="ui">Sổ</b> đang làm việc.</li>
+        <li>Nút <b class="ui">Đăng xuất</b>.</li>
+      </ol>
+    </figure>
+  <h3>Dòng sản phẩm</h3>
+  <ul>
+    <li><b class="ui">Cấu kiện</b>: dòng đang dùng, có đủ các màn hình trong hướng dẫn này.</li>
+    <li><b class="ui">Thép cắt</b>: đang chuẩn bị. Chọn vào sẽ thấy trang <q>Thép cắt: chưa có dữ liệu</q>, chưa nhập hay xem được gì. Bấm <b class="ui">Về Cấu kiện</b> để quay lại.</li>
+  </ul>
+  <p>Đang có dòng nhập chưa lưu mà đổi dòng sản phẩm, máy hỏi lại <b class="ui">Chuyển dòng sản phẩm?</b> với hai nút <b class="ui">Ở lại</b> (đang chọn sẵn) và <b class="ui">Vẫn chuyển</b>. Mỗi lần đăng nhập mới luôn bắt đầu ở Cấu kiện.</p>
+  <h3>Menu chức năng</h3>
+  <p>Menu nằm ở thanh bên trái: <b class="ui">Lệnh SX</b>, <b class="ui">Bàn giao</b>, <b class="ui">Xuất kho</b>, <b class="ui">Báo cáo</b>, <b class="ui">Luồng công việc</b> (sơ đồ các bước làm việc của kho) và <b class="ui">Hướng dẫn sử dụng</b> (trang này). Nút mũi tên tròn ở đầu thanh bên (<b class="ui">Thu gọn thanh bên</b>) thu thanh bên thành các biểu tượng để bảng rộng hơn. Trên điện thoại, bấm nút ba gạch ở góc trái để mở menu.</p>
+  <h3>Chọn sổ</h3>
+  <p>Có ba sổ: <b class="ui">Xuất công trình</b>, <b class="ui">Điều chuyển</b> và <b class="ui">Gia công ngoài</b>. Chọn ở ô <b class="ui">Sổ</b> trên đầu trang. Mỗi sổ có Lệnh SX, Bàn giao, Xuất kho riêng và một màu riêng.</p>
+  <div class="note warn">
+    <p><strong>Nhìn sổ trước khi gõ.</strong> Sổ hiện ở đầu trang là sổ bạn đang làm việc: mọi dòng bạn thêm, sửa, tìm đều thuộc sổ đó. Đổi sổ khi còn dòng chưa lưu, máy hỏi <q>Đổi sổ sẽ bỏ N dòng đang nhập chưa lưu. Tiếp tục?</q></p>
+  </div>
+  <p>Riêng <b class="ui">Báo cáo</b> có ô <b class="ui">Sổ</b> của riêng nó (mục 8), nên ô Sổ trên đầu trang được ẩn đi ở đó.</p>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-lenh-sx" aria-labelledby="h-lenh-sx">
+  <h2 id="h-lenh-sx">Lệnh SX</h2>
+  <p>Lệnh SX là danh sách các mã hàng (<b>Mã STT</b>) được ban hành để sản xuất. Bàn giao và Xuất kho đều lấy thông tin từ đây, nên một Mã STT phải có ở Lệnh SX trước.</p>
+  <h3>Xem và tìm</h3>
+  <ol class="steps">
+    <li>Bấm <b class="ui">Lệnh SX</b> ở thanh bên. Bảng hiện các dòng của sổ đang chọn, dòng mới nhất ở trên, mỗi trang 50 dòng.</li>
+    <li>Gõ vào ô <b class="ui">Tìm</b> một phần của Mã STT, Số Lệnh SX, Mã CT, Tên CT hoặc Tên mặt hàng. Bảng tự lọc sau một thoáng. Xóa chữ đi để xem lại tất cả.</li>
+    <li>Chuyển trang bằng <b class="ui">Trang trước</b>, <b class="ui">Trang sau</b>, hoặc gõ số trang vào ô <b class="ui">Đến trang</b> rồi bấm <kbd>Enter</kbd>. Bảng rộng thì kéo thanh cuộn ngang ở dưới.</li>
+  </ol>
+  <figure class="shot" id="hinh-03">
+      <div class="frame">
+        <img src="img/guide/03-lenh-sx-danh-sach.webp" width="1280" height="720" alt="Danh sách Lệnh SX sau khi gõ Nhà xưởng vào ô Tìm: 4 dòng khớp. Năm số đỏ chỉ ô Tìm, nút Thêm, nút Sửa, phần chuyển trang và dòng cho biết số dòng." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:26.6%;top:9.8%">1</span>
+          <span class="mk" aria-hidden="true" style="left:50.2%;top:9.8%">2</span>
+          <span class="mk" aria-hidden="true" style="left:9.4%;top:31.3%">3</span>
+          <span class="mk" aria-hidden="true" style="left:84.5%;top:9.8%">4</span>
+          <span class="mk" aria-hidden="true" style="left:27.3%;top:18.0%">5</span>
+      </div>
+      <figcaption><strong>Hình 3.</strong> Danh sách Lệnh SX đã lọc bằng ô Tìm. Thanh bên đang thu gọn thành các biểu tượng. <a href="img/guide/03-lenh-sx-danh-sach.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 3">
+        <li>Ô <b class="ui">Tìm</b>.</li>
+        <li>Nút <b class="ui">Thêm</b>.</li>
+        <li>Nút <b class="ui">Sửa</b> của từng dòng.</li>
+        <li><b class="ui">Trang trước</b>, <b class="ui">Trang sau</b> và ô <b class="ui">Đến trang</b>.</li>
+        <li>Dòng cho biết có bao nhiêu dòng.</li>
+      </ol>
+    </figure>
+  <h3>Thêm một dòng</h3>
+  <ol class="steps">
+    <li>Bấm <b class="ui">Thêm</b>. Một dòng nhập màu vàng nhạt hiện ở đầu bảng.</li>
+    <li>Ô <b class="ui">Mã STT</b> đã được điền sẵn số kế tiếp (số lớn nhất hiện có cộng 1, ví dụ T0113). Giữ nguyên hoặc gõ đè mã khác.</li>
+    <li>Điền các ô còn lại. Gõ <b class="ui">Số lượng</b> và <b class="ui">Trọng lượng riêng (kg/ĐVT)</b> thì <b class="ui">Tổng KL (kg)</b> tự tính. Gõ Tổng KL trước thì Trọng lượng riêng tự tính.</li>
+    <li>Bấm <b class="ui">Lưu</b> (hoặc nhấn <kbd>Enter</kbd>). Máy báo <q>Đã thêm dòng T0113.</q> và mở sẵn một dòng nhập mới để bạn gõ tiếp.</li>
+  </ol>
+  <figure class="shot" id="hinh-04">
+      <div class="frame">
+        <img src="img/guide/04-lenh-sx-them-dong.webp" width="1280" height="720" alt="Một dòng mới màu vàng nhạt ở đầu bảng Lệnh SX, ô Mã STT đã điền sẵn T0113. Bốn số đỏ chỉ ô Mã STT và các nút Lưu, Hủy, dấu cộng." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:28.9%;top:35.0%">1</span>
+          <span class="mk" aria-hidden="true" style="left:9.4%;top:27.5%">2</span>
+          <span class="mk" aria-hidden="true" style="left:13.9%;top:27.5%">3</span>
+          <span class="mk" aria-hidden="true" style="left:17.9%;top:27.5%">4</span>
+      </div>
+      <figcaption><strong>Hình 4.</strong> Thêm một dòng Lệnh SX: Mã STT đã được điền sẵn. <a href="img/guide/04-lenh-sx-them-dong.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 4">
+        <li>Ô <b class="ui">Mã STT</b>: đã điền sẵn số kế tiếp (ở đây là T0113), có thể sửa.</li>
+        <li><b class="ui">Lưu</b> dòng này.</li>
+        <li><b class="ui">Hủy</b> dòng này.</li>
+        <li><b class="ui">+</b>: thêm một dòng nữa ngay bên dưới.</li>
+      </ol>
+    </figure>
+  <ul>
+    <li>Bấm <b class="ui">+</b> trên dòng nhập để thêm một dòng nữa ngay bên dưới. Có nhiều dòng thì bấm <b class="ui">Lưu tất cả (N)</b> để lưu một lần, hoặc <b class="ui">Hủy tất cả</b> để bỏ hết. Tối đa 500 dòng nhập cùng lúc.</li>
+    <li>Mã STT phải là mã mới của sổ này: nếu đã có, máy báo <q>Mã STT … đã có trong Lệnh SX</q>.</li>
+    <li>Nhiều dòng một lúc: dán từ Excel (mục 5).</li>
+  </ul>
+  <h3>Sửa một dòng</h3>
+  <ol class="steps">
+    <li>Bấm <b class="ui">Sửa</b> ở đầu dòng. Hộp <b class="ui wrap">Sửa dòng Lệnh SX</b> hiện ra.</li>
+    <li>Đổi các ô cần đổi, rồi bấm <b class="ui">Lưu thay đổi</b>. Đổi ý thì bấm <b class="ui">Hủy</b>.</li>
+  </ol>
+  <p>Nếu người khác vừa sửa đúng dòng đó, máy báo <q>Dòng này vừa được người khác sửa hoặc xóa. Danh sách đã tải lại, hãy mở Sửa lại.</q> Mở <b class="ui">Sửa</b> lại và làm tiếp.</p>
+  <h3>Xóa một dòng</h3>
+  <p>Nút <b class="ui">Xóa</b> chỉ dành cho quản trị viên. Máy hiện hộp hỏi lại, ghi rõ sổ, Mã STT và số dòng sẽ mất; bấm <b class="ui">Xóa dòng</b> là dòng mất luôn, nên đọc kỹ trước khi bấm. Mã STT đã có dòng ở Bàn giao hoặc Xuất kho thì chưa xóa được: xóa hoặc sửa các dòng đó trước.</p>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-ban-giao-xuat-kho" aria-labelledby="h-ban-giao-xuat-kho">
+  <h2 id="h-ban-giao-xuat-kho">Bàn giao và Xuất kho</h2>
+  <div class="note warn">
+    <p><strong>Quy tắc chính.</strong> Một dòng Bàn giao hoặc Xuất kho chỉ lưu được khi <b>Mã STT đã có trong Lệnh SX của cùng sổ</b>. Gõ Mã STT xong, các ô như Mã CT, Tên CT, Hạng mục, Tên mặt hàng, Quy cách, Số lượng, Tổng KL tự hiện từ Lệnh SX, bạn không phải gõ.</p>
+  </div>
+  <h3>Bàn giao</h3>
+  <ol class="steps">
+    <li>Bấm <b class="ui">Bàn giao</b>, rồi <b class="ui">Thêm</b>.</li>
+    <li>Điền <b class="ui">Số phiếu bàn giao</b>, <b class="ui">Mã STT</b>, <b class="ui">Mục đích bàn giao</b>, <b class="ui">Ngày BG</b>, <b class="ui">Người giao hàng</b>, <b class="ui">Người nhận hàng</b>, rồi bấm <b class="ui">Lưu</b>.</li>
+  </ol>
+  <p>Mỗi Mã STT chỉ có một dòng Bàn giao. Gõ lại mã đã có, máy báo <q>Mã STT … đã có dòng Bàn giao. Hãy tìm dòng đó và bấm Sửa thay vì thêm dòng mới</q>.</p>
+  <h3>Xuất kho</h3>
+  <ol class="steps">
+    <li>Bấm <b class="ui">Xuất kho</b>, rồi <b class="ui">Thêm</b>.</li>
+    <li>Điền phần đầu phiếu: <b class="ui">Tham chiếu</b>, <b class="ui">Ngày XK</b> (tự điền hôm nay), <b class="ui">Loại hình xuất</b> (tự điền theo sổ), <b class="ui">Hình thức xuất</b>. Cuộn sang phải còn các ô <b class="ui">Số lệnh xuất</b>, <b class="ui">Bộ phận/Đơn vị nhận</b>, <b class="ui">Số xe</b>, <b class="ui">Người lập phiếu</b>, <b class="ui">Thủ kho</b>...</li>
+    <li>Gõ <b class="ui">Mã STT</b> của hàng xuất.</li>
+    <li>Cùng một phiếu có nhiều mã: bấm <b class="ui">+</b>. Dòng mới chép sẵn phần đầu phiếu từ dòng trên, bạn chỉ gõ Mã STT khác.</li>
+    <li>Bấm <b class="ui">Lưu tất cả (N)</b> (hoặc <b class="ui">Lưu</b> từng dòng).</li>
+  </ol>
+  <figure class="shot" id="hinh-05">
+      <div class="frame">
+        <img src="img/guide/06-xuat-kho-them-dong.webp" width="1280" height="720" alt="Hai dòng đang nhập ở đầu bảng Xuất kho. Ô Số PXK còn trống, ghi Tự cấp khi lưu. Các số đỏ chỉ ô Tham chiếu, Ngày XK, Số PXK, nút dấu cộng và nút Lưu tất cả." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:26.8%;top:35.0%">1</span>
+          <span class="mk" aria-hidden="true" style="left:40.0%;top:35.0%">2</span>
+          <span class="mk" aria-hidden="true" style="left:53.2%;top:35.0%">3</span>
+          <span class="mk" aria-hidden="true" style="left:17.9%;top:27.5%">4</span>
+          <span class="mk" aria-hidden="true" style="left:42.1%;top:9.8%">5</span>
+      </div>
+      <figcaption><strong>Hình 5.</strong> Nhập hai dòng Xuất kho cùng một phiếu: dòng thứ hai chép phần đầu của dòng trên. <a href="img/guide/06-xuat-kho-them-dong.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 5">
+        <li>Ô <b class="ui">Tham chiếu</b>.</li>
+        <li>Ô <b class="ui">Ngày XK</b>: tự điền ngày hôm nay.</li>
+        <li>Ô <b class="ui">Số PXK</b>: để trống, hệ thống tự cấp số khi lưu.</li>
+        <li>Nút <b class="ui">+</b>: dòng mới chép phần đầu của dòng trên, bạn chỉ cần gõ Mã STT.</li>
+        <li>Nút <b class="ui">Lưu tất cả</b>.</li>
+      </ol>
+    </figure>
+  <figure class="shot" id="hinh-06">
+      <div class="frame">
+        <img src="img/guide/07-xuat-kho-ma-stt-khong-co.webp" width="1280" height="720" alt="Bảng Xuất kho cuộn sang phải tới cột Mã STT. Dòng đầu có Mã STT T0104 đã hiện tên mặt hàng, dòng hai có Mã STT T0999 báo Không có trong Lệnh SX, kèm thông báo lỗi màu đỏ." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:33.2%;top:29.1%">1</span>
+          <span class="mk" aria-hidden="true" style="left:48.1%;top:28.3%">2</span>
+          <span class="mk" aria-hidden="true" style="left:48.1%;top:47.7%">3</span>
+          <span class="mk" aria-hidden="true" style="left:58.5%;top:18.8%">4</span>
+      </div>
+      <figcaption><strong>Hình 6.</strong> Mã STT có trong Lệnh SX thì các ô còn lại tự điền; Mã STT không có thì không lưu được. <a href="img/guide/07-xuat-kho-ma-stt-khong-co.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 6">
+        <li>Ô <b class="ui">Mã STT</b> (đã có trong Lệnh SX).</li>
+        <li>Các ô tự điền từ Lệnh SX: Tên mặt hàng, Chiều dài, Quy cách, ĐVT, Số lượng, Tổng KL.</li>
+        <li>Mã STT không có trong Lệnh SX: ô báo <b class="ui">Không có trong Lệnh SX</b>.</li>
+        <li>Dòng thông báo lỗi: chưa lưu dòng nào cho tới khi sửa xong.</li>
+      </ol>
+    </figure>
+  <h3>Số PXK: hệ thống tự cấp</h3>
+  <p>Để trống ô <b class="ui">Số PXK</b> (ô ghi <q>Tự cấp khi lưu</q>). Khi lưu, hệ thống cấp số phiếu dạng <b>AHyy/mm-NNN</b>, ví dụ <b>AH26/12-016</b>: 26 là năm 2026, 12 là tháng 12, 016 là số thứ tự trong tháng. Số đi liên tiếp, không bỏ sót số. Các dòng lưu cùng một lần cùng nằm trong một phiếu. Số tự cấp dùng chung cho cả ba sổ.</p>
+  <figure class="shot" id="hinh-07">
+      <div class="frame">
+        <img src="img/guide/08-xuat-kho-da-luu.webp" width="1280" height="720" alt="Sau khi lưu, dòng trạng thái ghi Đã lưu 1 dòng vào phiếu AH26/12-016. Dòng nhập kế tiếp đã mang sẵn số phiếu đó." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:27.3%;top:18.0%">1</span>
+          <span class="mk" aria-hidden="true" style="left:53.2%;top:35.0%">2</span>
+          <span class="mk" aria-hidden="true" style="left:41.9%;top:94.9%">3</span>
+      </div>
+      <figcaption><strong>Hình 7.</strong> Lưu xong: số phiếu do hệ thống cấp hiện ở dòng trạng thái. <a href="img/guide/08-xuat-kho-da-luu.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 7">
+        <li>Dòng trạng thái: <b class="ui">Đã lưu 1 dòng vào phiếu AH26/12-016</b>.</li>
+        <li>Dòng nhập tiếp theo đã có sẵn số phiếu này (xóa ô đó nếu muốn lập phiếu khác).</li>
+        <li>Thông báo nhỏ ở cuối màn hình, tự biến mất sau vài giây.</li>
+      </ol>
+    </figure>
+  <ul>
+    <li>Lưu xong, dòng trạng thái ghi <q>Đã lưu N dòng vào phiếu AH26/12-016</q>. Các dòng nhập còn mở sẽ nối tiếp vào phiếu đó. Muốn lập phiếu mới, xóa số trong ô <b class="ui">Số PXK</b> của dòng ấy.</li>
+    <li>Tự gõ số phiếu đã có dòng: máy hỏi <q>Số PXK … đã có N dòng trong sổ … Thêm các dòng này vào phiếu …?</q> Chọn đồng ý nếu muốn thêm dòng vào phiếu đó. Số PXK không được bắt đầu bằng dấu #.</li>
+  </ul>
+  <h3>Thêm nhiều dòng cho một phiếu</h3>
+  <p>Cần xuất nhiều mã một lúc: bấm <b class="ui">Thêm nhiều dòng</b> (chỉ có ở Xuất kho). Điền phần <b class="ui wrap">Thông tin chung, áp dụng cho mọi dòng</b>, rồi gõ vào <b class="ui">Danh sách Mã STT</b>: mỗi dòng một mã, hoặc cách nhau bằng dấu phẩy, hoặc theo dải như <code>T0100-T0150</code>. Bấm <b class="ui">Thêm các dòng</b>. Có mã không tồn tại trong Lệnh SX thì chưa thêm dòng nào, máy liệt kê các mã đó.</p>
+  <h3>Khi người khác đang tạo phiếu</h3>
+  <p>Một phiếu mà người khác đang nhập hoặc đang sửa sẽ bị giữ: bạn không sửa, không xóa và không thêm dòng vào phiếu đó được. Máy báo <q>Phiếu AH26/12-016 đang được binh.tran nhập, chưa thể thêm dòng vào phiếu này</q> hoặc <q>Phiếu … đang được … giữ. Thử lại sau.</q> Đợi họ làm xong rồi thử lại. Nếu họ ngừng thao tác 10 phút, phiếu tự được mở lại.</p>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-nhap-nhanh" aria-labelledby="h-nhap-nhanh">
+  <h2 id="h-nhap-nhanh">Nhập nhanh bằng bàn phím và dán từ Excel</h2>
+  <h3>Phím dùng trên dòng đang nhập</h3>
+  <table class="keys">
+    <thead><tr><th scope="col">Phím</th><th scope="col">Việc</th></tr></thead>
+    <tbody>
+      <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Sang ô kế tiếp / ô phía trước. Ở ô cuối của dòng cuối, <kbd>Tab</kbd> mở thêm một dòng mới.</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>Lưu dòng đang nhập, rồi gõ tiếp dòng kế.</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Bỏ dòng đang nhập (đã gõ chữ thì máy hỏi <q>Bỏ dòng đang nhập?</q>).</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Lên dòng trên, xuống dòng dưới, cùng cột.</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Sang ô bên cạnh khi con trỏ đã ở đầu hoặc cuối chữ trong ô.</td></tr>
+    </tbody>
+  </table>
+  <h3>Chọn và sao chép các ô của bảng</h3>
+  <p>Trên bảng (Lệnh SX, Bàn giao, Xuất kho, báo cáo), kéo chuột qua các ô để chọn một khối, rồi nhấn <kbd>Ctrl</kbd>+<kbd>C</kbd> và dán vào Excel. Bấm vào bảng rồi dùng các phím mũi tên cũng chọn được ô; giữ <kbd>Shift</kbd> để chọn rộng thêm; <kbd>Esc</kbd> bỏ chọn. Khi sao chép, số và ngày được chép ở dạng Excel đọc đúng (ví dụ <code>1130.4</code> và <code>2026-12-09</code>).</p>
+  <h3>Dán nhiều dòng từ Excel</h3>
+  <ol class="steps">
+    <li>Trong Excel, chọn và sao chép (<kbd>Ctrl</kbd>+<kbd>C</kbd>) các ô cần nhập. Các cột phải theo đúng thứ tự cột của bảng tính cũ: Lệnh SX từ cột C (Số Lệnh SX) đến cột T (Ghi chú); Bàn giao từ cột B đến W; Xuất kho từ cột C đến AD.</li>
+    <li>Trên màn hình, bấm <b class="ui">Thêm</b>, rồi bấm vào ô đầu tiên của dòng nhập.</li>
+    <li>Nhấn <kbd>Ctrl</kbd>+<kbd>V</kbd>. Các dòng và cột trải ra các dòng nhập. Dòng trạng thái ghi, ví dụ, <q>Đã dán 3 dòng, 18 cột</q>.</li>
+    <li>Kiểm tra nhanh các ô, rồi bấm <b class="ui">Lưu tất cả (N)</b>.</li>
+  </ol>
+  <figure class="shot" id="hinh-08">
+      <div class="frame">
+        <img src="img/guide/05-dan-tu-excel.webp" width="1280" height="720" alt="Ba dòng nhập vừa được dán từ Excel vào Lệnh SX, dòng trạng thái ghi Đã dán 3 dòng, 18 cột. Các số đỏ chỉ dòng trạng thái, nút Lưu tất cả, nút Hủy tất cả và dòng vừa dán." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:19.5%;top:18.0%">1</span>
+          <span class="mk" aria-hidden="true" style="left:55.3%;top:9.8%">2</span>
+          <span class="mk" aria-hidden="true" style="left:65.0%;top:9.8%">3</span>
+          <span class="mk" aria-hidden="true" style="left:26.8%;top:35.0%">4</span>
+      </div>
+      <figcaption><strong>Hình 8.</strong> Dán ba dòng từ Excel vào Lệnh SX. <a href="img/guide/05-dan-tu-excel.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 8">
+        <li>Dòng trạng thái cho biết đã dán bao nhiêu dòng, bao nhiêu cột.</li>
+        <li><b class="ui">Lưu tất cả (3)</b>: lưu cả ba dòng một lần.</li>
+        <li><b class="ui">Hủy tất cả</b>: bỏ hết các dòng đang nhập.</li>
+        <li>Các dòng vừa dán, còn tô vàng nhạt vì chưa lưu.</li>
+      </ol>
+    </figure>
+  <ul>
+    <li>Cột mà màn hình tự điền (như Mã CT, Tên CT ở Bàn giao và Xuất kho) bị bỏ qua, dòng trạng thái ghi <q>N ô bỏ qua</q>.</li>
+    <li>Ô không đọc được (số hoặc ngày sai kiểu) được để trống và ô đó báo lỗi (viền đỏ). Gõ lại ô đó trước khi lưu.</li>
+    <li><b>Ngày:</b> nếu trong cột có ngày lớn hơn 12 (như 15/12/2026), máy hiểu cả cột là ngày/tháng/năm. Cột chỉ toàn ngày nhỏ như 05/12/2026 thì có thể bị hiểu là tháng 5, ngày 12. Dán xong hãy kiểm tra lại cột ngày.</li>
+    <li>Có dòng lỗi thì <b class="ui">Lưu tất cả</b> không lưu dòng nào; mỗi dòng lỗi ghi lý do ngay cạnh nút <b class="ui">Lưu</b> của nó.</li>
+  </ul>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-cung-luc" aria-labelledby="h-cung-luc">
+  <h2 id="h-cung-luc">Làm việc cùng lúc nhiều người</h2>
+  <p>Nhiều người dùng chung một sổ cùng lúc. Ứng dụng cho bạn thấy ai đang làm gì để không đè lên nhau.</p>
+  <figure class="shot" id="hinh-09">
+      <div class="frame">
+        <img src="img/guide/14-lam-viec-cung-luc.webp" width="1280" height="720" alt="Màn hình Lệnh SX khi có ba người khác đang làm việc: các vòng tròn chữ cái ở góc trên, khung Đang trực tuyến ở thanh bên, một dòng đang nhập của binh.tran, một ô có cờ tên dung.pham và một dòng đang được chi.le giữ." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:73.8%;top:13.1%">1</span>
+          <span class="mk" aria-hidden="true" style="left:9.4%;top:73.4%">2</span>
+          <span class="mk" aria-hidden="true" style="left:18.8%;top:36.4%">3</span>
+          <span class="mk" aria-hidden="true" style="left:68.2%;top:52.9%">4</span>
+          <span class="mk" aria-hidden="true" style="left:33.3%;top:71.9%">5</span>
+      </div>
+      <figcaption><strong>Hình 9.</strong> Làm việc cùng lúc: ai đang trực tuyến, ai đang nhập, ai đang giữ dòng nào. <a href="img/guide/14-lam-viec-cung-luc.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 9">
+        <li>Những người đang trực tuyến (di chuột vào vòng tròn để xem tên).</li>
+        <li>Khung <b class="ui">Đang trực tuyến (4)</b>: tên và việc từng người đang làm (con số tính cả bạn).</li>
+        <li>Dòng <b class="ui">đang nhập</b>: <b>binh.tran</b> đang nhập hai dòng, thấy ngay họ gõ gì.</li>
+        <li>Cờ tên: <b>dung.pham</b> đang chọn đúng ô này.</li>
+        <li>Dòng <b class="ui">đang được chi.le giữ</b>: nút Sửa và Xóa tạm không bấm được.</li>
+      </ol>
+    </figure>
+  <ul>
+    <li><b>Đang trực tuyến.</b> Các vòng tròn chữ cái ở góc trên bên phải là những người đang mở ứng dụng. Thanh bên có khung <b class="ui">Đang trực tuyến (N)</b> ghi tên và việc mỗi người đang làm: đang xem, đang thêm N dòng, đang sửa dòng nào. Chấm nhỏ cạnh đó xanh là đã kết nối; nếu không kết nối được, bạn vẫn làm việc bình thường, chỉ chưa thấy người khác.</li>
+    <li><b>Ô người khác đang chọn</b> có khung màu và một lá cờ ghi tên họ.</li>
+    <li><b>Dòng <q>đang nhập</q>.</b> Người khác bấm <b class="ui">Thêm</b> và đang gõ thì ở đầu bảng có dòng <q>binh.tran đang nhập 2 dòng</q> kèm đồng hồ, và bạn thấy chữ họ gõ hiện dần ở các dòng mờ bên dưới. Cạnh nút <b class="ui">Thêm</b> cũng có chữ <q>đang nhập N dòng</q>.</li>
+    <li><b>Dòng đang được giữ.</b> Người khác đang mở <b class="ui">Sửa</b> một dòng thì dòng đó ghi <q>đang được … giữ</q> và các nút <b class="ui">Sửa</b>, <b class="ui">Xóa</b> tạm không bấm được. Họ lưu hoặc đóng hộp là mở lại ngay.</li>
+    <li><b>Danh sách tự cập nhật</b> vài giây sau khi người khác lưu, bạn không phải tải lại trang.</li>
+    <li><b>Mã STT gợi ý</b>: máy cố gợi ý để hai người không trùng số. Nếu lỡ trùng, máy tự đổi số và báo <q>Mã STT đã đổi sang T0114 vì người khác đang dùng</q>.</li>
+  </ul>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-in" aria-labelledby="h-in">
+  <h2 id="h-in">In bảng kê và phiếu xuất kho</h2>
+  <p>Cả hai bản in đều ra khổ A4 nằm ngang, có hình tiêu đề công ty ở đầu trang.</p>
+  <ol class="steps">
+    <li>Bấm <b class="ui">Xuất kho</b> và tìm dòng cần in.</li>
+    <li>Cạnh chữ ở ô <b class="ui">Tham chiếu</b> có biểu tượng bảng nhỏ: <b>In bảng kê</b> (tất cả các dòng cùng Tham chiếu). Cạnh chữ ở ô <b class="ui">Số PXK</b> có biểu tượng máy in nhỏ: <b>In phiếu xuất</b>. Ô trống thì không có biểu tượng. Di chuột vào biểu tượng để thấy tên.</li>
+    <li>Bấm biểu tượng. Màn hình hiện bản in. Kiểm tra nội dung, rồi bấm <b class="ui">In</b>.</li>
+    <li>Hộp in của trình duyệt hiện ra. Chọn đúng các mục sau rồi bấm In:
+      <ul>
+        <li><b class="ui">Bố cục</b> (Layout): <b>Ngang</b> (Landscape). Khổ giấy A4.</li>
+        <li><b class="ui">Lề</b> (Margins): để mặc định (Default).</li>
+        <li>Bật <b class="ui">Đồ họa nền</b> (Background graphics), nếu không hình tiêu đề công ty có thể không in ra.</li>
+      </ul>
+    </li>
+    <li>Xong, bấm <b class="ui">Quay lại Xuất kho</b>: bạn về đúng trang và dòng lúc nãy.</li>
+  </ol>
+  <figure class="shot" id="hinh-10">
+      <div class="frame">
+        <img src="img/guide/09-xuat-kho-hai-bieu-tuong-in.webp" width="1280" height="720" alt="Danh sách Xuất kho. Số đỏ 1 chỉ biểu tượng bảng nhỏ cạnh Tham chiếu BK-1203, số đỏ 2 chỉ biểu tượng máy in nhỏ cạnh Số PXK AH26/12-016, số đỏ 3 chỉ nút Thêm nhiều dòng." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:18.4%;top:27.7%">1</span>
+          <span class="mk" aria-hidden="true" style="left:35.9%;top:27.7%">2</span>
+          <span class="mk" aria-hidden="true" style="left:60.1%;top:9.8%">3</span>
+      </div>
+      <figcaption><strong>Hình 10.</strong> Danh sách Xuất kho: hai biểu tượng in trên mỗi dòng. <a href="img/guide/09-xuat-kho-hai-bieu-tuong-in.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 10">
+        <li>Biểu tượng bảng, cạnh <b class="ui">Tham chiếu</b>: <b>In bảng kê</b>.</li>
+        <li>Biểu tượng máy in, cạnh <b class="ui">Số PXK</b>: <b>In phiếu xuất</b>.</li>
+        <li>Nút <b class="ui">Thêm nhiều dòng</b> (mục 4).</li>
+      </ol>
+    </figure>
+  <figure class="shot" id="hinh-11">
+      <div class="frame">
+        <img src="img/guide/10-phieu-xuat-kho.webp" width="1244" height="901" alt="Phiếu xuất kho thành phẩm - bán thành phẩm số AH26/12-016 với hình tiêu đề công ty ở đầu trang. Ba số đỏ chỉ nút Quay lại Xuất kho, nút In và hình tiêu đề." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:6.4%;top:2.6%">1</span>
+          <span class="mk" aria-hidden="true" style="left:41.5%;top:2.6%">2</span>
+          <span class="mk" aria-hidden="true" style="left:8.4%;top:24.6%">3</span>
+      </div>
+      <figcaption><strong>Hình 11.</strong> Phiếu xuất kho trước khi in. <a href="img/guide/10-phieu-xuat-kho.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 11">
+        <li><b class="ui">Quay lại Xuất kho</b>.</li>
+        <li><b class="ui">In</b>.</li>
+        <li>Hình tiêu đề của công ty nằm trên đầu phiếu.</li>
+      </ol>
+    </figure>
+  <figure class="shot" id="hinh-12">
+      <div class="frame">
+        <img src="img/guide/11-bang-ke.webp" width="1244" height="709" alt="Bảng kê xuất hàng thành phẩm - bán thành phẩm của Tham chiếu BK-1202, năm dòng, có tổng cộng ở cuối. Ba số đỏ chỉ nút Quay lại Xuất kho, nút In và hình tiêu đề công ty." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:6.4%;top:3.2%">1</span>
+          <span class="mk" aria-hidden="true" style="left:42.8%;top:3.2%">2</span>
+          <span class="mk" aria-hidden="true" style="left:8.4%;top:31.3%">3</span>
+      </div>
+      <figcaption><strong>Hình 12.</strong> Bảng kê trước khi in. <a href="img/guide/11-bang-ke.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 12">
+        <li><b class="ui">Quay lại Xuất kho</b>.</li>
+        <li><b class="ui">In</b>.</li>
+        <li>Hình tiêu đề của công ty.</li>
+      </ol>
+    </figure>
+  <ul>
+    <li>Ở màn hình in, bạn cũng có thể gõ số khác vào ô <b class="ui">Số PXK</b> (hoặc <b class="ui">Tham chiếu</b>) rồi bấm <b class="ui">Xem phiếu</b> (hoặc <b class="ui">Xem bảng kê</b>). Không có thì máy báo <q>Không tìm thấy Số PXK … trong sổ …</q>: kiểm tra số gõ và sổ đang chọn.</li>
+    <li>Phiếu cũng in được từ <b class="ui">Báo cáo</b> &rsaquo; <b class="ui">Danh sách phiếu xuất kho</b>, nút <b class="ui">In phiếu</b>.</li>
+  </ul>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-bao-cao" aria-labelledby="h-bao-cao">
+  <h2 id="h-bao-cao">Báo cáo</h2>
+  <p>Bấm <b class="ui">Báo cáo</b>. Báo cáo chỉ để xem, không sửa được số liệu. Chọn một trong năm báo cáo ở dãy trên cùng:</p>
+  <ul>
+    <li><b class="ui wrap">Tổng quan</b>: bảng tổng hợp cả năm, gồm tỷ lệ đã xuất so với khối lượng lệnh, khối lượng và số phiếu xuất trong tháng, các phiếu xuất gần nhất.</li>
+    <li><b class="ui wrap">Tình hình theo công trình / Mã STT</b>: mỗi công trình (hoặc Mã STT, hoặc sổ) đã có lệnh bao nhiêu, đã xuất bao nhiêu, còn lại bao nhiêu. Ô <b class="ui">Gom theo</b> đổi cách gom. Bấm <b class="ui">Chi tiết</b> ở một công trình để xem từng Mã STT của nó; bấm dấu × ở nhãn <q>Công trình: …</q> để bỏ lọc. Đánh dấu vào ô <b class="ui wrap">Chỉ dòng còn hàng chưa xuất</b> để ẩn các dòng đã xuất đủ. Chữ <q>vượt</q> nghĩa là đã xuất nhiều hơn lệnh.</li>
+    <li><b class="ui wrap">Xuất kho theo khoảng ngày</b>: nhập <b class="ui">Từ ngày</b>, <b class="ui">Đến ngày</b> (dạng dd/mm/yyyy), chọn <b class="ui">Gom theo</b> Công trình, Loại hình xuất, Ngày hoặc Sổ.</li>
+    <li><b class="ui wrap">Danh sách phiếu xuất kho</b>: mỗi phiếu một dòng, lọc theo <b class="ui">Từ ngày</b>, <b class="ui">Đến ngày</b> hoặc ô <b class="ui">Tìm</b> (Số PXK, Tham chiếu, Mã CT, Tên CT). Nút <b class="ui">In phiếu</b> mở phiếu để in.</li>
+    <li><b class="ui wrap">Xuất kho theo tháng</b>: khối lượng xuất của 12 tháng trong một năm.</li>
+  </ul>
+  <figure class="shot" id="hinh-13">
+      <div class="frame">
+        <img src="img/guide/12-bao-cao-tong-quan.webp" width="1280" height="720" alt="Báo cáo, trang Tổng quan: biểu đồ vòng tỷ lệ đã xuất và các ô số liệu. Ba số đỏ chỉ ô chọn Sổ, ô Năm và dãy tên các báo cáo." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:33.1%;top:3.1%">1</span>
+          <span class="mk" aria-hidden="true" style="left:48.2%;top:3.1%">2</span>
+          <span class="mk" aria-hidden="true" style="left:75.3%;top:9.8%">3</span>
+      </div>
+      <figcaption><strong>Hình 13.</strong> Báo cáo, trang Tổng quan. <a href="img/guide/12-bao-cao-tong-quan.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 13">
+        <li>Chọn <b class="ui">Sổ</b>: <b class="ui">Tất cả</b> hoặc từng sổ.</li>
+        <li>Chọn <b class="ui">Năm</b> (nút ‹ và › đổi năm).</li>
+        <li>Chọn một trong 5 báo cáo (đang ở <b class="ui">Tổng quan</b>).</li>
+      </ol>
+    </figure>
+  <figure class="shot" id="hinh-14">
+      <div class="frame">
+        <img src="img/guide/13-bao-cao-tinh-hinh.webp" width="1280" height="720" alt="Báo cáo Tình hình theo công trình: bảng 5 công trình với khối lượng lệnh, đã xuất và còn lại. Năm số đỏ chỉ ô Sổ, dãy báo cáo, ô Gom theo, nút Tải lại và nút Chi tiết." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:21.5%;top:16.4%">1</span>
+          <span class="mk" aria-hidden="true" style="left:75.3%;top:9.8%">2</span>
+          <span class="mk" aria-hidden="true" style="left:33.4%;top:16.4%">3</span>
+          <span class="mk" aria-hidden="true" style="left:94.7%;top:14.4%">4</span>
+          <span class="mk" aria-hidden="true" style="left:13.0%;top:37.5%">5</span>
+      </div>
+      <figcaption><strong>Hình 14.</strong> Báo cáo Tình hình theo công trình / Mã STT. <a href="img/guide/13-bao-cao-tinh-hinh.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 14">
+        <li>Chọn <b class="ui">Sổ</b>.</li>
+        <li>Chọn báo cáo.</li>
+        <li><b class="ui">Gom theo</b>: Công trình, Chi tiết Mã STT hoặc Sổ.</li>
+        <li><b class="ui">Tải lại</b>: lấy số liệu mới nhất.</li>
+        <li><b class="ui">Chi tiết</b>: xem từng Mã STT của công trình này.</li>
+      </ol>
+    </figure>
+  <h3>Bộ lọc Sổ và Năm</h3>
+  <p>Ô <b class="ui">Sổ</b> của Báo cáo chọn <b class="ui">Tất cả</b> ba sổ hoặc từng sổ riêng; nó không phụ thuộc ô Sổ ở đầu trang. Ô <b class="ui">Năm</b> có nút ‹ và › để đổi sang năm trước, năm sau.</p>
+  <h3>Tải lại số liệu</h3>
+  <p>Để báo cáo nhanh, số liệu được giữ trong máy 5 phút. Báo cáo cũ hơn một phút thì cuối dòng trạng thái ghi giờ lấy số, ví dụ <q>Số liệu lúc 09:12.</q> Muốn số mới nhất, bấm <b class="ui">Tải lại</b> (ở Tổng quan là nút mũi tên tròn ở góc). Sau khi chính bạn lưu hoặc có người khác lưu dòng nào, báo cáo cũng tự lấy lại số mới.</p>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-quan-tri" aria-labelledby="h-quan-tri">
+  <h2 id="h-quan-tri">Quản trị (dành cho quản trị viên)</h2>
+  <p>Mục này dành cho quản trị viên. Quản trị viên mở thẻ <b class="ui">Quản trị</b> ở thanh bên, rồi bấm <b class="ui">Người dùng</b> để quản lý tài khoản. Quản trị viên cũng là người được dùng nút <b class="ui">Xóa</b> ở các bảng.</p>
+  <figure class="shot" id="hinh-15">
+      <div class="frame">
+        <img src="img/guide/15-nguoi-dung.webp" width="1280" height="720" alt="Màn hình Người dùng của quản trị viên: bảng năm tài khoản mẫu với các nút Sửa, Khóa, Đặt lại mật khẩu. Năm số đỏ chỉ mục Người dùng ở thanh bên, nút Thêm người dùng, nút Tải lại, nút Sửa và nút Đặt lại mật khẩu." loading="lazy" decoding="async">
+        <span class="mk" aria-hidden="true" style="left:17.8%;top:60.8%">1</span>
+          <span class="mk" aria-hidden="true" style="left:25.0%;top:6.7%">2</span>
+          <span class="mk" aria-hidden="true" style="left:35.0%;top:6.7%">3</span>
+          <span class="mk" aria-hidden="true" style="left:21.6%;top:26.0%">4</span>
+          <span class="mk" aria-hidden="true" style="left:34.8%;top:26.0%">5</span>
+      </div>
+      <figcaption><strong>Hình 15.</strong> Quản trị, mục Người dùng (chỉ quản trị viên thấy). <a href="img/guide/15-nguoi-dung.webp" target="_blank" rel="noopener">Xem ảnh lớn<span class="sr-only"> (mở trong thẻ mới)</span></a></figcaption>
+      <ol class="legend" aria-label="Chú thích các số đỏ trên hình 15">
+        <li>Mục <b class="ui">Quản trị &rsaquo; Người dùng</b> ở thanh bên.</li>
+        <li>Nút <b class="ui">Thêm người dùng</b>.</li>
+        <li>Nút <b class="ui">Tải lại</b>.</li>
+        <li>Nút <b class="ui">Sửa</b>.</li>
+        <li>Nút <b class="ui">Đặt lại mật khẩu</b>.</li>
+      </ol>
+    </figure>
+  <h3>Thêm người dùng</h3>
+  <ol class="steps">
+    <li>Bấm <b class="ui">Thêm người dùng</b>.</li>
+    <li>Gõ <b class="ui">Tên đăng nhập hoặc e-mail</b>. Tên đăng nhập gồm 3 đến 30 ký tự: chữ a-z không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang, bắt đầu bằng chữ hoặc số (ví dụ <code>binh.tran</code>). Gõ e-mail thì phải là e-mail đúng dạng.</li>
+    <li>Gõ <b class="ui">Tên</b> (không bắt buộc) và <b class="ui wrap">Mật khẩu tạm (ít nhất 6 ký tự)</b>. Đánh dấu vào ô <b class="ui">Hiện mật khẩu</b> nếu muốn nhìn chữ đang gõ. Tài khoản mới có vai trò <b>Người dùng</b>.</li>
+    <li>Bấm <b class="ui">Thêm</b>. Máy báo <q>Đã thêm … gửi cho họ tên đăng nhập và mật khẩu tạm để đăng nhập.</q> Hãy đưa tên đăng nhập và mật khẩu tạm cho người đó.</li>
+  </ol>
+  <h3>Sửa, khóa, đặt lại mật khẩu</h3>
+  <ul>
+    <li><b class="ui">Sửa</b>: đổi <b class="ui">Tên</b>, rồi <b class="ui">Lưu</b>.</li>
+    <li><b class="ui">Khóa</b>: người đó không dùng được ứng dụng cho tới khi bạn bấm <b class="ui">Mở khóa</b>. Máy hỏi lại trước khi khóa.</li>
+    <li><b class="ui">Đặt lại mật khẩu</b>: gõ <b class="ui wrap">Mật khẩu mới (ít nhất 6 ký tự)</b> hai lần (ô <b class="ui">Nhập lại mật khẩu mới</b>), bấm <b class="ui">Đặt lại</b>, rồi báo mật khẩu mới cho họ.</li>
+  </ul>
+  <p>Cột <b class="ui">Vai trò</b> ghi <b>Admin</b> (quản trị viên) hoặc <b>Người dùng</b>; cột <b class="ui">Trạng thái</b> ghi <b>Hoạt động</b> hoặc <b>Đã khóa</b>. Bấm <b class="ui">Tải lại</b> để lấy danh sách mới.</p>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+
+<section id="s-meo" aria-labelledby="h-meo">
+  <h2 id="h-meo">Mẹo và lỗi thường gặp</h2>
+  <h3>Mẹo</h3>
+  <ul>
+    <li>Trước khi gõ, nhìn ô <b class="ui">Sổ</b> ở đầu trang.</li>
+    <li>Nhập nhiều dòng liền nhau: dùng <kbd>Tab</kbd> để đi qua các ô và <kbd>Enter</kbd> để lưu dòng; hoặc dán từ Excel.</li>
+    <li>Đừng tải lại trang (<kbd>F5</kbd>) hay đóng trình duyệt khi còn dòng chưa lưu: các dòng đó sẽ mất.</li>
+    <li><b>Số:</b> dùng dấu phẩy làm dấu thập phân. Gõ <code>1234,5</code> hoặc <code>1.234,5</code> đều là một nghìn hai trăm ba mươi tư phẩy năm. Cẩn thận: một dấu đơn lẻ như <code>1.234</code> hoặc <code>1,234</code> được hiểu là một phẩy hai trăm ba mươi tư. Bảng hiển thị số theo kiểu <code>1.234,5</code>.</li>
+    <li><b>Ngày:</b> gõ ngày trước, dạng <code>dd/mm/yyyy</code> (ví dụ 09/12/2026).</li>
+    <li>Dùng được trên điện thoại: bảng cuộn ngang, menu mở bằng nút ba gạch.</li>
+  </ul>
+  <h3>Thông báo thường gặp</h3>
+  <dl class="faq">
+    <dt><q>Mã STT … không có trong Lệnh SX nên chưa lưu được.</q></dt>
+    <dd>Kiểm tra lại mã. Mã đúng nhưng ở sổ khác thì đổi <b class="ui">Sổ</b> ở đầu trang. Chưa có thì thêm vào <b class="ui">Lệnh SX</b> trước.</dd>
+    <dt><q>Mã STT … đã có trong Lệnh SX</q>, <q>Mã STT này đã có trong sổ. Mỗi Mã STT chỉ dùng một lần.</q> hoặc <q>Mã STT … trùng với dòng khác đang nhập</q></dt>
+    <dd>Mã đó đã dùng. Đổi sang mã khác, hoặc tìm dòng cũ và bấm <b class="ui">Sửa</b>.</dd>
+    <dt><q>Phiếu … đang được … nhập, chưa thể thêm dòng vào phiếu này</q> hoặc <q>… đang được … giữ. Thử lại sau.</q></dt>
+    <dd>Người khác đang làm đúng phiếu hoặc dòng đó. Đợi họ xong rồi thử lại, hoặc lập phiếu khác (để trống <b class="ui">Số PXK</b>).</dd>
+    <dt><q>Mã STT tự động đã có người khác dùng; đã đổi số mới, hãy bấm Lưu lại.</q></dt>
+    <dd>Hai người được gợi ý cùng một số. Máy đã đổi số cho bạn; bấm <b class="ui">Lưu</b> lần nữa.</dd>
+    <dt><q>Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.</q> hoặc <q>Không có quyền thực hiện. Hãy đăng nhập lại.</q></dt>
+    <dd>Đăng nhập lại bằng tài khoản của bạn.</dd>
+    <dt><q>Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.</q></dt>
+    <dd>Kiểm tra Wi-Fi hoặc mạng, rồi thử lại.</dd>
+    <dt><q>Mất kết nối khi lưu; có thể đã lưu. Bấm Lưu lại: không tạo dòng trùng.</q></dt>
+    <dd>Cứ bấm <b class="ui">Lưu</b> lại. Xuất kho sẽ không tạo dòng trùng, kể cả khi lần trước đã lưu được.</dd>
+    <dt><q>Có ô sai định dạng (số hoặc ngày)</q>, <q>ô không đọc được</q></dt>
+    <dd>Ô viền đỏ có chữ máy không đọc được. Gõ lại số theo kiểu <code>1234,5</code> và ngày theo kiểu <code>09/12/2026</code>.</dd>
+    <dt><q>Từ ngày phải trước hoặc bằng Đến ngày.</q> hoặc <q>Từ ngày không đọc được</q></dt>
+    <dd>Sửa hai ô ngày ở Báo cáo cho đúng thứ tự và đúng dạng <code>dd/mm/yyyy</code>.</dd>
+    <dt><q>Tối đa 500 dòng nhập cùng lúc. Hãy lưu bớt rồi thêm tiếp.</q></dt>
+    <dd>Bấm <b class="ui">Lưu tất cả</b> trước, rồi nhập tiếp.</dd>
+    <dt><q>Chỉ quản trị viên được xóa dòng.</q></dt>
+    <dd>Nhờ quản trị viên xóa dòng đó.</dd>
+    <dt>Báo cáo chưa có số mới</dt>
+    <dd>Bấm <b class="ui">Tải lại</b> (mục 8).</dd>
+  </dl>
+  <a class="top" href="#top">Về đầu trang</a>
+</section>
+</main>
+</div>
+</body>
+</html>
