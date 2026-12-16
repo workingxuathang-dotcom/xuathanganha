@@ -321,8 +321,8 @@ function bcDays(view, rows, o) {
 // Month chart: Khối lượng bars scaled to the year's largest month.
 function bcMonths(view, rows, o) {
   const max = Math.max(0, ...rows.map(r => r.kl));
-  return '<p class="cap">KL xuất (kg) theo tháng, năm ' + esc(o.nam) + '</p><div class="bars">' + rows.map(r =>
-    '<div class="bar" style="--h:' + (max > 0 ? Math.max(0, r.kl) / max * 100 : 0).toFixed(2) + '%" title="Tháng ' + esc(r.thang) + ': ' + esc(num(r.kl)) + '">' +
+  return '<p class="cap">KL xuất (kg) theo tháng, năm ' + esc(o.nam) + '</p><div class="bars">' + rows.map((r, k) =>
+    '<div class="bar" style="--k:' + k + ';--h:' + (max > 0 ? Math.max(0, r.kl) / max * 100 : 0).toFixed(2) + '%" title="Tháng ' + esc(r.thang) + ': ' + esc(num(r.kl)) + '">' +
     '<span class="track"><span class="fill"></span>' + (r.kl ? '<span class="v">' + esc(num(Math.round(r.kl))) + '</span>' : '') + '</span>' +
     '<span class="m">T' + esc(r.thang) + '</span></div>').join('') + '</div>';
 }

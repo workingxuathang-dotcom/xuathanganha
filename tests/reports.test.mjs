@@ -57,6 +57,7 @@ window.handle=function(q){const has=(op)=>q.ops.find(o=>o[0]===op);
 
 const app = await openApp({ fake: FAKE });
 const { ev, key, type, click, mouse, copy, idle, waitFor, waitProgress, shot, noScroll } = app;
+await app.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); // the chart draw-in animation would skew every bar measurement
 // debounced search boxes (350 ms): wait until the report asked the server again
 const qInput = async (rep, v) => { const n = await ev(`rpcLog.length`);
   await ev(`(()=>{const i=document.querySelector('#panel-baocao [data-rep=${rep}] [name=q]');i.value=${JSON.stringify(v)};i.dispatchEvent(new Event('input',{bubbles:true}))})()`);

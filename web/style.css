@@ -370,3 +370,17 @@ dialog::backdrop { background: rgba(16, 24, 32, .55); }
   .sheet-wrap { padding: 0; overflow: visible; max-height: none !important; } /* on screen it scrolls inside (fitTable) */
   .sheet { width: auto !important; padding: 0 !important; margin: 0; box-shadow: none; }
 }
+
+/* report charts draw themselves every time they are built (a new report, Sổ, Năm); off with prefers-reduced-motion */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes bc-up { from { transform: scaleY(0); } }
+  @keyframes bc-right { from { transform: scaleX(0); } }
+  @keyframes bc-fade { from { opacity: 0; } }
+  .bar .fill { transform-origin: 50% 100%; animation: bc-up 1.3s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--k, 0) * 90ms); }
+  .bar .v { animation: bc-fade .8s ease-out 1s backwards; }
+  .hb .track i { transform-origin: 0 50%; animation: bc-right 1.3s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .hb .row:nth-child(2) .track i { animation-delay: .1s; } .hb .row:nth-child(3) .track i { animation-delay: .2s; } .hb .row:nth-child(4) .track i { animation-delay: .3s; }
+  .hb .row:nth-child(5) .track i { animation-delay: .4s; } .hb .row:nth-child(n+6) .track i { animation-delay: .5s; }
+  .days i::before { transform-origin: 50% 100%; animation: bc-up 1.3s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .days b { animation: bc-fade .8s ease-out 1s backwards; }
+}
