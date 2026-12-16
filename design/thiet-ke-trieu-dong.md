@@ -22,6 +22,12 @@ Nhật ký chiếm chỗ nhiều hơn dữ liệu. Nhật ký hiện chỉ có v
 **Theo tốc độ hiện nay:** gói miễn phí đủ dùng khoảng **2 đến 3 năm**. Một triệu dòng là chuyện của hơn 10 năm,
 trừ khi Thép cắt hoặc kho khác nhập thêm rất nhiều.
 
+### Khi thêm Thép cắt (chủ cho biết: ít hơn Cấu kiện khoảng 40%)
+
+Thép cắt ~30.000 dòng một năm, cộng Cấu kiện ~50.000 là **~80.000 dòng mỗi bảng một năm**. Ước tính (mỗi dòng ghi nhật ký 1 lần):
+~210 MB một năm, trong đó nhật ký ~150 MB. Gói miễn phí còn đủ **khoảng 2 năm**; ngưỡng 150.000 dòng đến sau **hơn 1 năm**;
+1 triệu dòng sau khoảng 12 năm. Chưa tính dữ liệu cũ của Thép cắt nếu nạp vào.
+
 ## 2. Chỗ sẽ gãy khi lên 1 triệu dòng
 
 | Chỗ | Bây giờ | Ở 1 triệu dòng (ước tính theo tỉ lệ) | Cách sửa |
