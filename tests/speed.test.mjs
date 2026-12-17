@@ -5,6 +5,7 @@ import { openApp, ok, done, sleep } from './cdp.mjs';
 
 const INIT = `window.role='admin';window.rpcN=[];window.sels=[];
 window.handle=q=>{
+  if(q.t==='rpc:ds_trang')return{data:null,error:{code:'PGRST202'}}; // database without 021d: the plain query runs (search.test.mjs covers ds_trang)
   if(q.t==='rpc:vai_tro_cua_toi')return{data:window.role,error:null};
   if(q.t.startsWith('rpc:')){const r=q.ops.find(o=>o[0]==='range');
     rpcN.push({f:q.t.slice(4),args:JSON.parse(JSON.stringify(q.args||{})),count:q.opts&&q.opts.count||null,range:r?[r[1],r[2]]:null});

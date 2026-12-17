@@ -119,12 +119,7 @@ async function loadList(key, keep) { // keep: a pager step, so the row count of 
   st.textContent = 'Đang tải…';
   // The exact count is asked on page 1, when the sổ or search changed, after any save or live refresh, and on the last page.
   const ck = state.loai + '|' + s.q, exact = !(keep && s.page > 0 && s.page < Math.ceil(s.count / PAGE) - 1 && s.ck === ck);
-  let q = db.from(v.view).select('*', exact ? { count: 'exact' } : undefined).eq('loai', state.loai);
-  if (s.q) {
-    const pat = '"%' + s.q.replace(/["\\]/g, '') + '%"';
-    q = q.or(v.search.map(k => k + '.ilike.' + pat).join(','));
-  }
-  const { data, error, count } = await q.order('id', { ascending: false }).range(s.page * PAGE, s.page * PAGE + PAGE - 1);
+  const { data, error, count, more } = (await rpcList(key, s, exact)) || await queryList(v, s, exact);
   if (req !== s.req) return; // a newer request is running
   // Page past the end (e.g. last row of the last page deleted): go back to the last valid page.
   if (s.page > 0 && (error ? error.code === 'PGRST103' : !data.length)) {
@@ -137,7 +132,7 @@ async function loadList(key, keep) { // keep: a pager step, so the row count of 
     return;
   }
   s.rows = data;
-  if (exact) { s.count = count || 0; s.ck = ck; }
+  if (exact || count != null) { s.count = count || 0; s.ck = ck; s.more = !!more; }
   const cols = v.cols.filter(x => x.list), tb = $('tbody', p);
   const adds = $$('tr.addrow', tb), had = adds.some(r => r.contains(document.activeElement)) && document.activeElement;
   tb.innerHTML = data.length ? data.map((r, i) =>
@@ -161,6 +156,24 @@ async function loadList(key, keep) { // keep: a pager step, so the row count of 
   fitTable();
 }
 
+// A search, or a page past DEEP_PAGE, is picked by the ds_trang RPC (021d): it uses the search indexes and joins only the
+// 50 rows shown. null = not needed, or the database has no such function: the plain query below runs.
+const DEEP_PAGE = 200;
+async function rpcList(key, s, exact) {
+  if (!s.q && s.page < DEEP_PAGE) return null;
+  const { data, error } = await db.rpc('ds_trang', { p_bang: key, p_loai: state.loai, p_q: s.q, p_from: s.page * PAGE, p_limit: PAGE, p_dem: exact });
+  if (error) return error.code === 'PGRST202' ? null : { data: null, error, count: null };
+  return { data: data.rows, error: null, count: data.count, more: data.tran }; // tran: over 10,000 matches, count is the cap
+}
+function queryList(v, s, exact) {
+  let q = db.from(v.view).select('*', exact ? { count: 'exact' } : undefined).eq('loai', state.loai);
+  if (s.q) {
+    const pat = '"%' + s.q.replace(/["\\]/g, '') + '%"';
+    q = q.or(v.search.map(k => k + '.ilike.' + pat).join(','));
+  }
+  return q.order('id', { ascending: false }).range(s.page * PAGE, s.page * PAGE + PAGE - 1);
+}
+
 // Pager shared by the list tabs and the paged reports. s: { page, count }.
 const PAGER = '<div class="pager"><button class="btn" type="button" data-act="prev">Trang trước</button>' +
   '<label class="pageinfo">Trang <input class="pagego" type="number" min="1" value="1" aria-label="Đến trang"> / <span class="pages">1</span></label>' +
@@ -169,7 +182,7 @@ const PAGER = '<div class="pager"><button class="btn" type="button" data-act="pr
 function wirePager(el, s, load) {
   const go = $('.pagego', el);
   const goPage = () => {
-    const pages = Math.max(1, Math.ceil(s.count / PAGE));
+    const pages = s.more ? Infinity : Math.max(1, Math.ceil(s.count / PAGE));
     const n = Math.min(pages, Math.max(1, Math.round(Number(go.value)) || 1)) - 1;
     if (n !== s.page) { s.page = n; load(); } else go.value = s.page + 1;
   };
@@ -179,13 +192,13 @@ function wirePager(el, s, load) {
 function showPager(el, s) {
   const pages = Math.max(1, Math.ceil(s.count / PAGE));
   $('.pagego', el).value = s.page + 1;
-  $('.pagego', el).max = pages;
-  $('.pages', el).textContent = pages;
+  if (s.more) $('.pagego', el).removeAttribute('max'); else $('.pagego', el).max = pages;
+  $('.pages', el).textContent = pages + (s.more ? '+' : '');
   $('[data-act=prev]', el).disabled = s.page <= 0;
-  $('[data-act=next]', el).disabled = s.page >= pages - 1;
+  $('[data-act=next]', el).disabled = s.more ? s.rows.length < PAGE : s.page >= pages - 1; // capped: a full page may have a next one
 }
 
-const listStatus = key => { const s = state.lists[key]; return s.count.toLocaleString('vi-VN') + ' dòng' + (s.q ? ' khớp tìm kiếm' : '') + ', mới nhất ở trên.'; };
+const listStatus = key => { const s = state.lists[key]; return (s.more ? 'Hơn ' : '') + s.count.toLocaleString('vi-VN') + ' dòng' + (s.q ? ' khớp tìm kiếm' : '') + ', mới nhất ở trên.'; };
 
 // After any write, every list may be out of date (views join lenh_sx).
 function afterWrite(key) {

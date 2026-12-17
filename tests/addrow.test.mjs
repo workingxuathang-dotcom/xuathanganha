@@ -11,6 +11,7 @@ const ADD=o=>o[0]==='insert'||o[0]==='upsert';
 cfg.delay=q=>cfg.allDelay+(q.ops.some(o=>o[0]==='range')?cfg.listDelay:q.ops.some(ADD)?cfg.insDelay:0);
 window.onWrite=q=>{if(!q.ops.some(ADD))return;if(cfg.insertErr)return{data:null,error:cfg.insertErr};if(q.t==='lenh_sx')mx++;};
 window.handle=function(q){const has=(op)=>q.ops.find(o=>o[0]===op);
+  if(q.t==='rpc:ds_trang')return{data:null,error:{code:'PGRST202'}}; // database without 021d: the plain query runs (search.test.mjs covers ds_trang)
   if(q.t==='lenh_sx'&&has('filter')){const n=+has('filter')[3].match(/\\{(\\d)\\}/)[1];return{data:n===4?[{ma_stt:'T'+String(mx).padStart(4,'0')}]:[],error:null};}
   if(q.t==='lenh_sx'&&has('in'))return{data:has('in')[2].filter(m=>LSX[m]).map(m=>LSX[m]),error:null};
   if(q.t==='lenh_sx'&&has('maybeSingle')){const e=q.ops.filter(o=>o[0]==='eq').find(o=>o[1]==='ma_stt');return{data:LSX[e[2]]||null,error:null};}

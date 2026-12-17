@@ -5,6 +5,7 @@ const FAKE = `window.cfg.bgHave=[];window.mx=41;
 const LSX={};for(let i=1;i<=9;i++){const m='T000'+i;LSX[m]={ma_stt:m,ma_ct:'CT-0'+i,ten_ct:'Nhà xưởng '+i,hang_muc:'Kèo',don_vi_gia_cong:'Xưởng 1',ten_mat_hang:'Bản mã '+i,quy_cach:'200*10',chieu_dai:'PL10*320',dvt:'Tấm',so_luong:12,trong_luong_rieng:'94.2'};}
 const rowsFor=t=>Array.from({length:8},(_,i)=>({id:100-i,loai:'GCN',ma_stt:'T00'+(40-i),so_lenh_sx:'LSX-01',ten_ct:'Nhà xưởng',ma_ct:'CT-AH01',ten_mat_hang:'Bản mã',so_luong:12,trong_luong_rieng:94.2,tong_khoi_luong:1130.4,tham_chieu:'BK-12',so_pxk:'PXK-01',ngay_xk:'2026-12-01'}));
 window.handle=function(q){const has=(op)=>q.ops.find(o=>o[0]===op);
+  if(q.t==='rpc:ds_trang')return{data:null,error:{code:'PGRST202'}}; // database without 021d: the plain query runs (search.test.mjs covers ds_trang)
   if(q.t==='lenh_sx'&&has('filter')){const n=+has('filter')[3].match(/\\{(\\d)\\}/)[1];return{data:n===4?[{ma_stt:'T'+String(mx).padStart(4,'0')}]:[],error:null};}
   if(q.t==='lenh_sx'&&has('in')){return{data:has('in')[2].filter(m=>LSX[m]).map(m=>LSX[m]),error:null};}
   if(q.t==='lenh_sx'&&has('maybeSingle')){const e=q.ops.filter(o=>o[0]==='eq').find(o=>o[1]==='ma_stt');return{data:LSX[e[2]]||null,error:null};}
