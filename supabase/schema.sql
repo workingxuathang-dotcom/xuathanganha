@@ -1355,8 +1355,13 @@ begin
     return;
   end if;
 
+  -- 'hm' (one row per hạng mục) needs a công trình or a hạng mục: nothing otherwise
+  if p_nhom = 'hm' and p_ma_ct is null and p_hang_muc is null then
+    return;
+  end if;
+
   -- 'ct' / 'so' / 'tong' without a search text and without a hạng mục come from bc_ct (it has no hạng mục).
-  if p_nhom <> 'stt' and coalesce(p_q, '') = '' and p_hang_muc is null then
+  if p_nhom not in ('stt', 'hm') and coalesce(p_q, '') = '' and p_hang_muc is null then
     return query
     with c as (
       select * from private.bc_ct b
@@ -1426,6 +1431,10 @@ begin
            s.sl_lenh, s.sl_bg, s.sl_xuat, s.sl_lenh - s.sl_xuat as sl_con, s.kl_lenh, s.kl_xuat, s.kl_lenh - s.kl_xuat as kl_con
     from s where p_nhom = 'stt'
     union all
+    select string_agg(distinct s.loai, ', '), s.ma_ct, max(s.ten_ct), nullif(btrim(s.hang_muc), ''), null, null, null, null, count(*),
+           sum(s.sl_lenh), sum(s.sl_bg), sum(s.sl_xuat), sum(s.sl_lenh - s.sl_xuat), sum(s.kl_lenh), sum(s.kl_xuat), sum(s.kl_lenh - s.kl_xuat)
+    from s where p_nhom = 'hm' group by s.ma_ct, nullif(btrim(s.hang_muc), '')
+    union all
     select string_agg(distinct s.loai, ', '), s.ma_ct, max(s.ten_ct), null, null, null, null, null, count(*),
            sum(s.sl_lenh), sum(s.sl_bg), sum(s.sl_xuat), sum(s.sl_lenh - s.sl_xuat), sum(s.kl_lenh), sum(s.kl_xuat), sum(s.kl_lenh - s.kl_xuat)
     from s where p_nhom = 'ct' group by s.ma_ct
@@ -1440,7 +1449,7 @@ begin
     from s
     having p_nhom = 'tong'
   ) u
-  order by u.ma_ct nulls last, u.loai, length(u.ma_stt), u.ma_stt;
+  order by u.ma_ct nulls last, case when p_nhom = 'hm' then u.hang_muc end nulls last, u.loai, length(u.ma_stt), u.ma_stt;
 end $$;
 
 -- The hạng mục of one công trình (exact Mã CT) in the chosen sổ (null = all three), for the second drop-down.

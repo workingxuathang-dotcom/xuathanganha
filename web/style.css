@@ -304,6 +304,7 @@ dialog::backdrop { background: rgba(16, 24, 32, .55); }
   .toolbar[data-rep=th] .chk { min-height: 32px; }
   /* Công trình + Hạng mục are one more row: on Tình hình their words and Tìm's stay for screen readers, the placeholder / first option says it on screen */
   .toolbar[data-rep=th] { row-gap: .35rem; }
+  .toolbar[data-rep=th] [data-act=unct] { display: none; } /* a phone has no room for another row: empty the Công trình box to go back */
   .toolbar[data-rep=th] .f:has([name=ct], [name=hm], [name=q]) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .bc-kpi { width: 100%; flex-wrap: wrap; justify-content: space-between; }
   .bc-kpi div { padding: .15rem .35rem .2rem; }

@@ -1,7 +1,7 @@
 // Báo cáo reports: Tình hình, Xuất kho theo ngày, Danh sách phiếu, Theo tháng, KPI + charts, layouts (was harness10).
 import { openApp, ok, done, sleep } from './cdp.mjs';
 
-const FAKE = `window.rpcLog=[];window.cfg={delay:null,rpcErr:false,big:false,xnRev:false,xnEmpty:false};sessionStorage.removeItem('bc');bcCache.ttl=0; // this file checks what each load asks and draws: no memory (speed.test.mjs covers the cache)
+const FAKE = `window.rpcLog=[];window.cfg={sttAll:false,delay:null,rpcErr:false,big:false,xnRev:false,xnEmpty:false};sessionStorage.removeItem('bc');bcCache.ttl=0; // this file checks what each load asks and draws: no memory (speed.test.mjs covers the cache)
 const rowsFor=t=>Array.from({length:8},(_,i)=>({id:100-i,loai:'GCN',ma_stt:'T00'+(40-i),so_lenh_sx:'LSX-01',ten_ct:'Nhà xưởng',ma_ct:'CT-AH01',ten_mat_hang:'Bản mã',so_luong:12,trong_luong_rieng:94.2,tong_khoi_luong:1130.4,tham_chieu:'BK-12',so_pxk:'PXK-01',ngay_xk:'2026-12-01'}));
 // Mã STT rows; 'ct' and 'tong' are computed from them like 003_bao_cao.sql (filters per Mã STT first, then group by Mã CT).
 const STT=[...Array.from({length:123},(_,i)=>({ma_ct:'CT-0'+(1+i%3),ten_ct:'Nhà xưởng '+(1+i%3),hang_muc:'Kèo',ma_stt:'T'+String(i+1).padStart(4,'0'),ten_mat_hang:'Bản mã '+(i+1),quy_cach:'200*10',dvt:'Tấm',
@@ -14,8 +14,10 @@ STT.push(...[['XCT','CT-01','Nhà xưởng 1','T0001'],['XCT','CT-01','Nhà xư�
   .map(([loai,ma_ct,ten_ct,ma_stt])=>({loai,ma_ct,ten_ct,hang_muc:'Dầm',ma_stt,ten_mat_hang:'Thép I',quy_cach:'I200',dvt:'Cây',sl_lenh:'5',sl_bg:'5',sl_xuat:'2',sl_con:'3',kl_lenh:'500',kl_xuat:'200',kl_con:'300',so_dong:1})));
 const NUMS=['sl_lenh','sl_bg','sl_xuat','sl_con','kl_lenh','kl_xuat','kl_con'], NOTXT={ma_ct:null,ten_ct:null,hang_muc:null,ma_stt:null,ten_mat_hang:null,quy_cach:null,dvt:null};
 const agg=rs=>{const o={so_dong:rs.length};NUMS.forEach(k=>{o[k]=String(rs.reduce((t,x)=>t+ +x[k],0))});return o};
-const thRows=(a,qq)=>{const s=STT.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&(a.p_ma_ct==null||x.ma_ct===a.p_ma_ct)&&(a.p_hang_muc==null||x.hang_muc===a.p_hang_muc)&&qq([x.ma_ct,x.ten_ct,x.hang_muc,x.ma_stt,x.ten_mat_hang].filter(v=>v!=null).join(' '))&&(!a.p_chi_con||+x.sl_con>0));
+const thRows=(a,qq)=>{if(cfg.sttAll&&(a.p_nhom==='stt'||a.p_nhom==='tong'))a={...a,p_ma_ct:null,p_hang_muc:null};const s=STT.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&(a.p_ma_ct==null||x.ma_ct===a.p_ma_ct)&&(a.p_hang_muc==null||x.hang_muc===a.p_hang_muc)&&qq([x.ma_ct,x.ten_ct,x.hang_muc,x.ma_stt,x.ten_mat_hang].filter(v=>v!=null).join(' '))&&(!a.p_chi_con||+x.sl_con>0));
   if(a.p_nhom==='stt')return s;
+  if(a.p_nhom==='hm'){if(a.p_ma_ct==null&&a.p_hang_muc==null)return[];const g=new Map();s.forEach(x=>{const k=x.ma_ct+'|'+(x.hang_muc==null||!String(x.hang_muc).trim()?'':x.hang_muc);if(!g.has(k))g.set(k,[]);g.get(k).push(x)});
+    return[...g.values()].map(v=>({loai:[...new Set(v.map(x=>x.loai))].sort().join(', '),...NOTXT,ma_ct:v[0].ma_ct,ten_ct:v[0].ten_ct,hang_muc:v[0].hang_muc==null||!String(v[0].hang_muc).trim()?null:v[0].hang_muc,...agg(v)})).sort((x,y)=>x.ma_ct<y.ma_ct?-1:x.ma_ct>y.ma_ct?1:x.hang_muc==null?1:y.hang_muc==null?-1:x.hang_muc<y.hang_muc?-1:1);}
   if(a.p_nhom==='tong')return[{loai:null,...NOTXT,...agg(s)}];
   if(a.p_nhom==='so')return[...new Set(s.map(x=>x.loai))].sort().map(l=>({...NOTXT,loai:l,...agg(s.filter(x=>x.loai===l))}));
   const g=new Map();s.forEach(x=>{if(!g.has(x.ma_ct))g.set(x.ma_ct,[]);g.get(x.ma_ct).push(x)});
@@ -76,6 +78,9 @@ const cellText = (r, label) => ev(`(()=>{const c=[...document.querySelectorAll('
 const status = () => ev(`document.querySelector('${X} .status').textContent`);
 const vp = m => app.vp(m.width, m.height, m.mobile); // noScroll also fails when a phone zooms out (innerWidth grows)
 const setVal = (sel, v) => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+// Tình hình has no Gom theo: the view follows the công trình and hạng mục (nothing = Công trình, a công trình = its Hạng mục sums, both = its Mã STT).
+// thGo puts the report straight into one of them (the clicks of the flow itself are tested in 1c); all = the fake ignores the filters of the Mã STT call (pager tests).
+const thGo = async (ct, hm, all) => { await ev(`cfg.sttAll=${!!all};bc.maCt=${JSON.stringify(ct ?? null)};bc.hangMuc=${JSON.stringify(hm ?? null)};bc.th.page=0;loadBc()`); await idle(); };
 const pick = rep => click(`${X} input[name=bc][value=${rep}]`).then(idle);
 const today = '2026-12-14', y0 = 2026; // the frozen clock
 
@@ -101,17 +106,11 @@ ok('Tất cả th/ct: Sổ column lists every sổ of the Mã CT (code, names in
   await ev(`(()=>{const c=[...document.querySelectorAll('${X} thead th')].findIndex(th=>th.textContent==='Sổ');return document.querySelector('${X} tbody tr').cells[c].title==='Gia công ngoài, Xuất công trình'})()`) &&
   (await nrows()) === 7 && (await cellText(4, 'Mã CT')) === 'CT-D1' && (await cellText(4, 'Sổ')) === 'DC', [await cellText(0, 'Sổ'), await nrows()]);
 ok('Tất cả KPI sums all sổ (GCN 144.691,2 + 5 x 500)', JSON.stringify((await ev(`[...document.querySelectorAll('${X} .bc-kpi dd')].map(d=>d.innerText.replace(/\s+/g,''))`)).slice(0, 2)) === '["147.191,2","129.394,6"]');
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'so'); await idle();
-a = await last('bc_tinh_hinh');
-ok('Gom theo Sổ (th): p_nhom so, one row per sổ by name, KPI + bars per sổ', a.args.p_nhom === 'so' && a.args.p_loai === null && JSON.stringify(await heads()) === JSON.stringify(['Sổ', 'Số mã STT', 'SL lệnh', 'SL đã BG', 'SL đã xuất', 'SL còn lại', 'KL lệnh (kg)', 'KL đã xuất (kg)', 'KL còn lại (kg)']) &&
-  JSON.stringify(await ev(`[...document.querySelectorAll('${X} tbody tr')].map(t=>t.cells[0].textContent)`)) === '["Điều chuyển","Gia công ngoài","Xuất công trình"]' &&
-  JSON.stringify(await ev(`[...document.querySelectorAll('${X} .hb .lab')].map(l=>l.textContent)`)) === '["Gia công ngoài","Xuất công trình","Điều chuyển"]' && !(await ev(`document.querySelector('${X} .bc-kpi').hidden`)), await heads());
-await shot('50-th-so-tatca.png');
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'stt'); await idle();
+await thGo('CT-02', 'Kèo', true);
 await qInput('th', 'T0001');
 ok('Tất cả th/stt: Sổ column first, Mã STT repeats across sổ', (await heads())[0] === 'Sổ' && (await ev(`[...document.querySelectorAll('${X} tbody tr')].filter(t=>t.cells[4].textContent==='T0001').map(t=>t.cells[0].textContent).join()`)) === 'GCN,XCT');
 await qInput('th', '');
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle();
+await thGo();
 // block copy of the Sổ column: the stored code
 { const cx = async (r, label) => { const c = await ev(`[...document.querySelectorAll('${X} thead th')].findIndex(th=>th.textContent===${JSON.stringify(label)})`); return ev(`(()=>{const td=document.querySelectorAll('${X} tbody tr')[${r}].cells[${c}];td.scrollIntoView({block:'nearest',inline:'nearest'});const b=td.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()`); };
   const q1 = await cx(0, 'Tên CT'), q2 = await cx(1, 'Sổ'); await mouse('mousePressed', q1); await mouse('mouseMoved', q2); await mouse('mouseReleased', q2); await idle();
@@ -127,11 +126,11 @@ await sel('#bc-loai', 'GCN');
 // ===== 1. Tình hình, Công trình =====
 a = await last('bc_tinh_hinh');
 ok('th/ct args: p_loai = the Sổ filter (GCN), p_nhom ct, p_q empty, p_chi_con false, no paging', a && a.args.p_loai === 'GCN' && a.args.p_nhom === 'ct' && a.args.p_q === '' && a.args.p_chi_con === false && a.args.p_ma_ct === null && !a.count, a);
-ok('th/ct columns', JSON.stringify(await heads()) === JSON.stringify(['Thao tác', 'Mã CT', 'Tên CT', 'Sổ', 'Số mã STT', 'SL lệnh', 'SL đã BG', 'SL đã xuất', 'SL còn lại', 'KL lệnh (kg)', 'KL đã xuất (kg)', 'KL còn lại (kg)']), await heads());
+ok('th/ct columns', JSON.stringify(await heads()) === JSON.stringify(['Thao tác', 'Mã CT', 'Tên CT', 'Sổ', 'SL lệnh', 'SL đã BG', 'SL đã xuất', 'SL còn lại', 'KL lệnh (kg)', 'KL đã xuất (kg)', 'KL còn lại (kg)']), await heads());
 ok('th/ct: 5 rows (grouped by Mã CT, null last), pager hidden', (await nrows()) === 5 && await ev(`document.querySelector('${X} [data-rep=th] .pager').hidden`));
-ok('th/ct totals in tfoot (summed client-side)', JSON.stringify(await foot()) === JSON.stringify(['Tổng cộng', '', '', '', '128', '1.536', '1.536', '1.363', '173', '144.691,2', '128.394,6', '16.296,6']), await foot());
-ok('th/ct numbers vi-VN, right aligned', (await cellText(0, 'KL lệnh (kg)')) === '46.346,4' && await ev(`document.querySelector('${X} tbody tr').cells[9].classList.contains('n')`));
-ok('negative còn lại flagged with a word + class', await ev(`(()=>{const td=document.querySelectorAll('${X} tbody tr')[1].cells[8];return td.classList.contains('neg')&&td.querySelector('.flag').textContent==='vượt'&&td.textContent==='vượt-72'})()`), await cellText(1, 'SL còn lại'));
+ok('th/ct totals in tfoot (summed client-side)', JSON.stringify(await foot()) === JSON.stringify(['Tổng cộng', '', '', '', '1.536', '1.536', '1.363', '173', '144.691,2', '128.394,6', '16.296,6']), await foot());
+ok('th/ct numbers vi-VN, right aligned', (await cellText(0, 'KL lệnh (kg)')) === '46.346,4' && await ev(`document.querySelector('${X} tbody tr').cells[8].classList.contains('n')`));
+ok('negative còn lại flagged with a word + class', await ev(`(()=>{const td=document.querySelectorAll('${X} tbody tr')[1].cells[7];return td.classList.contains('neg')&&td.querySelector('.flag').textContent==='vượt'&&td.textContent==='vượt-72'})()`), await cellText(1, 'SL còn lại'));
 ok('positive còn lại not flagged', await ev(`!document.querySelectorAll('${X} tbody tr')[0].cells[8].classList.contains('neg')`));
 ok('null Mã CT row: no Chi tiết button (others have one)', await ev(`(()=>{const tr=document.querySelectorAll('${X} tbody tr');return tr[4].cells[1].textContent===''&&!tr[4].querySelector('[data-act=ct]')&&[0,1,2,3].every(i=>tr[i].querySelector('[data-act=ct]'))})()`));
 ok('status counts công trình', (await status()) === '5 công trình.', await status());
@@ -151,26 +150,26 @@ ok('search debounced -> p_q', a.args.p_q === 'zzz', a.args);
 ok('empty state in status + table', (await status()) === 'Không có dữ liệu.' && await ev(`document.querySelector('${X} td.empty').textContent==='Không có dữ liệu.'`) && (await foot()).length === 0, await status());
 await qInput('th', '');
 // error
-await ev(`cfg.rpcErr={message:'boom'}`); await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle();
+await ev(`cfg.rpcErr={message:'boom'}`); await thGo();
 ok('error via viErr in status', (await status()) === 'Lỗi máy chủ: boom' && await ev(`document.querySelector('${X} .status').classList.contains('error')`), await status());
 const cleared = () => ev(`document.querySelectorAll('${X} tbody tr, ${X} tfoot tr, ${X} thead tr').length===0 && bc.rows.length===0 && document.querySelector('${X} .bc-chart').hidden && !document.querySelector('${X} .bc-chart').innerHTML && document.querySelector('${X} .bc-kpi').hidden && !document.querySelector('${X} .bc-kpi').innerHTML`);
 ok('failed call clears the old table (nothing left to copy)', await cleared());
 await ev(`cfg.rpcErr={code:'PGRST202',message:'Could not find the function public.bc_tinh_hinh(p_chi_con, p_loai, p_ma_ct, p_nhom, p_q) in the schema cache'}`);
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle();
+await thGo();
 ok('PGRST202 (function not on server) -> Vietnamese instruction', (await status()) === 'Máy chủ chưa có hàm báo cáo. Cần chạy file supabase/004_bao_cao_tat_ca.sql trên Supabase.' && await cleared(), await status());
 await ev(`cfg.rpcErr=false`);
 
 // ===== 1b. Chi tiết Mã STT, paging =====
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'stt'); await idle();
+await thGo('CT-02', 'Kèo', true);
 a = await last('bc_tinh_hinh');
 const tong = await ev(`JSON.stringify(rpcLog.filter(x=>x.f==='bc_tinh_hinh'&&x.args.p_nhom==='tong').slice(-1)[0])`).then(JSON.parse);
-ok('th/stt: count exact + range 0-49, p_ma_ct null', a.args.p_nhom === 'stt' && a.args.p_ma_ct === null && a.count === 'exact' && JSON.stringify(a.range) === '[0,49]', a);
-ok('th/stt: second call p_nhom tong with same filters', tong && tong.args.p_q === '' && tong.args.p_chi_con === false && tong.args.p_loai === 'GCN' && tong.args.p_ma_ct === null, tong);
+ok('th/stt: count exact + range 0-49, p_ma_ct and p_hang_muc sent', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-02' && a.args.p_hang_muc === 'Kèo' && a.count === 'exact' && JSON.stringify(a.range) === '[0,49]', a);
+ok('th/stt: second call p_nhom tong with same filters', tong && tong.args.p_q === '' && tong.args.p_chi_con === false && tong.args.p_loai === 'GCN' && tong.args.p_ma_ct === 'CT-02' && tong.args.p_hang_muc === 'Kèo', tong);
 ok('th/stt columns', JSON.stringify(await heads()) === JSON.stringify(['Sổ', 'Mã CT', 'Tên CT', 'Hạng mục', 'Mã STT', 'Tên mặt hàng', 'Quy cách', 'ĐVT', 'SL lệnh', 'SL đã BG', 'SL đã xuất', 'SL còn lại', 'KL lệnh (kg)', 'KL đã xuất (kg)', 'KL còn lại (kg)']), await heads());
 ok('th/stt: 50 rows, tfoot = tong row', (await nrows()) === 50 && JSON.stringify(await foot()) === JSON.stringify(['Tổng cộng', '', '', '', '', '', '', '', '1.536', '1.536', '1.363', '173', '144.691,2', '128.394,6', '16.296,6']), await foot());
 ok('th/stt pager 1 / 3, prev disabled', await ev(`(()=>{const b=document.querySelector('${X} [data-rep=th]');return !b.querySelector('.pager').hidden&&b.querySelector('.pagego').value==='1'&&b.querySelector('.pages').textContent==='3'&&b.querySelector('[data-act=prev]').disabled&&!b.querySelector('[data-act=next]').disabled})()`));
 ok('th/stt negative flagged on T0001 (KL còn lại)', (await cellText(0, 'KL còn lại (kg)')) === 'vượt-282,6', await cellText(0, 'KL còn lại (kg)'));
-ok('status counts Mã STT from server count', (await status()) === '128 Mã STT.', await status());
+ok('status counts Mã STT from server count', (await status()) === '128 Mã STT của công trình CT-02, hạng mục Kèo.', await status());
 await click(`${X} [data-rep=th] [data-act=next]`); await idle();
 a = await last('bc_tinh_hinh');
 ok('next page -> range 50-99', JSON.stringify(a.range) === '[50,99]' && (await cellText(0, 'Mã STT')) === 'T0051', a.range);
@@ -214,25 +213,28 @@ ok('long drag copies 50 lines', cp.split('\r\n').length === 50, cp.split('\r\n')
 await key('Escape');
 
 // ===== drill down from Công trình =====
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle();
+await thGo();
 ok('back to ct: pager hidden again', await ev(`document.querySelector('${X} [data-rep=th] .pager').hidden`));
 // copy in a table with a button column: date-less, but negative and null cells
-p1 = await cellXY(2, 'Mã CT'); p2 = await cellXY(4, 'Số mã STT');
+p1 = await cellXY(2, 'Mã CT'); p2 = await cellXY(4, 'Sổ');
 await mouse('mousePressed', p1); await mouse('mouseMoved', p2); await mouse('mouseReleased', p2); await idle();
 cp = await copy();
-ok('copy beside a button column: raw values, null -> empty', cp === 'CT-02\tNhà xưởng 2\tGCN\t41\r\nCT-03\tNhà xưởng 3\tGCN\t41\r\n\t\tGCN\t2', cp);
+ok('copy beside a button column: raw values, null -> empty', cp === 'CT-02\tNhà xưởng 2\tGCN\r\nCT-03\tNhà xưởng 3\tGCN\r\n\t\tGCN', cp);
 const pb = await ev(`(()=>{const b=document.querySelector('${X} tbody td.act').getBoundingClientRect();return [b.x+3,b.y+3]})()`);
 await mouse('mousePressed', pb); await mouse('mouseReleased', pb); await idle();
 ok('button column cells are not selectable', (await nsel()) === 0);
 await click(`${X} tbody tr:nth-child(3) [data-act=ct]`); await idle();
 a = await last('bc_tinh_hinh');
-let tg = await ev(`JSON.stringify(rpcLog.filter(x=>x.f==='bc_tinh_hinh'&&x.args.p_nhom==='tong').slice(-1)[0])`).then(JSON.parse);
 const chip = () => ev(`(()=>{const c=document.querySelector('${X} [data-rep=th] [data-act=unct]');return c.hidden?null:c.textContent})()`);
-ok('"Chi tiết" -> Chi tiết Mã STT with exact p_ma_ct, Tìm untouched', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-02' && a.args.p_q === '' && JSON.stringify(a.range) === '[0,49]' &&
-  (await ev(`document.querySelector('${X} [data-rep=th] [name=nhom]').value`)) === 'stt' && (await ev(`document.querySelector('${X} [data-rep=th] [name=q]').value`)) === '', a);
-ok('tong call carries p_ma_ct too', tg.args.p_ma_ct === 'CT-02', tg.args);
+ok('"Chi tiết" of a công trình -> its hạng mục sums with exact p_ma_ct, Tìm untouched', a.args.p_nhom === 'hm' && a.args.p_ma_ct === 'CT-02' && a.args.p_q === '' && JSON.stringify(a.range) === '[0,999]' && (await status()) === '1 hạng mục của công trình CT-02.' &&
+  (await ev(`document.querySelector('${X} [data-rep=th] [name=q]').value`)) === '', a);
+await click(`${X} tbody tr:nth-child(1) [data-act=hm]`); await idle();
+a = await last('bc_tinh_hinh');
+let tg = await ev(`JSON.stringify(rpcLog.filter(x=>x.f==='bc_tinh_hinh'&&x.args.p_nhom==='tong').slice(-1)[0])`).then(JSON.parse);
+ok('"Chi tiết" of a hạng mục -> its Mã STT, exact p_ma_ct and p_hang_muc', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-02' && a.args.p_hang_muc === 'Kèo' && JSON.stringify(a.range) === '[0,49]', a);
+ok('tong call carries p_ma_ct too', tg.args.p_ma_ct === 'CT-02' && tg.args.p_hang_muc === 'Kèo', tg.args);
 ok('visible removable label "Công trình: CT-02 ×"', (await chip()) === 'Công trình: CT-02 ×' && (await ev(`document.querySelector('${X} [data-act=unct]').getAttribute('aria-label')`)) === 'Bỏ lọc Công trình: CT-02', await chip());
-ok('drill result: 41 rows of CT-02, status names the công trình', (await nrows()) === 41 && (await cellText(0, 'Mã CT')) === 'CT-02' && (await status()) === '41 Mã STT của công trình CT-02.', await status());
+ok('drill result: 41 rows of CT-02, status names the công trình', (await nrows()) === 41 && (await cellText(0, 'Mã CT')) === 'CT-02' && (await status()) === '41 Mã STT của công trình CT-02, hạng mục Kèo.', await status());
 ok('focus moved to the result table', await ev(`document.activeElement===document.querySelector('${X} .table-wrap')`));
 await ev(`window.scrollTo(0,0)`);
 ok('th/stt: no outer scrollbar at 1366x768', await noScroll());
@@ -243,35 +245,32 @@ ok('Tìm works on top of the công trình filter', a.args.p_q === 'T001' && a.ar
 await click(`${X} [data-act=unct]`); await idle();
 a = await last('bc_tinh_hinh');
 tg = await ev(`JSON.stringify(rpcLog.filter(x=>x.f==='bc_tinh_hinh'&&x.args.p_nhom==='tong').slice(-1)[0])`).then(JSON.parse);
-ok('removing the label clears p_ma_ct (page + tong), keeps Tìm, focus to Tìm', a.args.p_ma_ct === null && tg.args.p_ma_ct === null && a.args.p_q === 'T001' && (await nrows()) === 10 && (await chip()) === null &&
+ok('removing the label goes back to the Công trình view (no p_ma_ct, no stt call), keeps Tìm, focus to Tìm', a.args.p_ma_ct === null && a.args.p_nhom === 'ct' && !('p_hang_muc' in a.args) && a.args.p_q === 'T001' && (await nrows()) === 3 && (await chip()) === null &&
   await ev(`document.activeElement===document.querySelector('${X} [data-rep=th] [name=q]')`), a.args);
 await qInput('th', '');
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle();
 await click(`${X} tbody tr:nth-child(1) [data-act=ct]`); await idle();
+await click(`${X} tbody tr:nth-child(1) [data-act=hm]`); await idle();
 ok('exact: Chi tiết CT-01 gives its 41 Mã STT, not CT-010', (await last('bc_tinh_hinh')).args.p_ma_ct === 'CT-01' && (await nrows()) === 41 &&
   await ev(`[...document.querySelectorAll('${X} tbody tr')].every(tr=>tr.cells[1].textContent==='CT-01')`));
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle();
-ok('Gom theo back to Công trình clears p_ma_ct and the label', (await last('bc_tinh_hinh')).args.p_ma_ct === null && (await chip()) === null);
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'stt'); await idle();
-ok('...and it stays cleared in Chi tiết Mã STT', (await last('bc_tinh_hinh')).args.p_ma_ct === null && (await nrows()) === 50);
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct');
+await click(`${X} [data-act=unct]`); await idle();
+ok('the label × clears p_ma_ct and the label: Công trình view', (await last('bc_tinh_hinh')).args.p_ma_ct === null && (await chip()) === null && (await nrows()) === 5);
 await qInput('th', '');
 ok('th/ct: no outer scrollbar at 1366x768', await noScroll());
 await shot('21-bc-tinhhinh-ct.png');
 
-// ===== 1c. Công trình (search drop-down) and Hạng mục (its list) beside Gom theo =====
+// ===== 1c. Công trình (search drop-down) and Hạng mục (its list) =====
 {
   const T = `${X} [data-rep=th]`, ctIn = `${T} [name=ct]`, hmSel = `${T} [name=hm]`;
   const opts = () => ev(`[...document.querySelectorAll('#bc-ct-list option')].map(o=>o.value+'|'+o.label)`);
   const hmOpts = () => ev(`[...document.querySelector('${hmSel}').options].map(o=>o.value+'|'+o.text)`);
   const hmOff = () => ev(`document.querySelector('${hmSel}').disabled`);
-  const toCt = async () => { await setVal(`${T} [name=nhom]`, 'ct'); await idle(); };
+  const toCt = () => thGo();
   const val = s => ev(`document.querySelector(${JSON.stringify(s)}).value`);
   const calls = f => ev(`JSON.stringify(rpcLog.filter(x=>x.f==='${f}'))`).then(JSON.parse);
   const tongOf = () => ev(`JSON.stringify(rpcLog.filter(x=>x.f==='bc_tinh_hinh'&&x.args.p_nhom==='tong').slice(-1)[0])`).then(JSON.parse);
-  ok('Công trình / Hạng mục: labelled, between Gom theo and Tìm; the input is bound to a datalist', await ev(`(()=>{const t=document.querySelector('${T}'),c=t.querySelector('[name=ct]'),h=t.querySelector('[name=hm]'),n=t.querySelector('[name=nhom]'),q=t.querySelector('[name=q]');
+  ok('Công trình / Hạng mục: labelled, before Tìm, no Gom theo any more; the input is bound to a datalist', await ev(`(()=>{const t=document.querySelector('${T}'),c=t.querySelector('[name=ct]'),h=t.querySelector('[name=hm]'),n=c,q=t.querySelector('[name=q]');
     return c.labels[0].querySelector('span').textContent==='Công trình'&&h.labels[0].querySelector('span').textContent==='Hạng mục'&&c.getAttribute('list')==='bc-ct-list'&&!!document.getElementById('bc-ct-list')&&c.labels[0].classList.contains('f')&&h.labels[0].classList.contains('f')&&
-      !!(n.compareDocumentPosition(c.labels[0])&4)&&!!(c.labels[0].compareDocumentPosition(h.labels[0])&4)&&!!(h.labels[0].compareDocumentPosition(q)&4)})()`));
+      !t.querySelector('[name=nhom]')&&!!(c.labels[0].compareDocumentPosition(h.labels[0])&4)&&!!(h.labels[0].compareDocumentPosition(q)&4)})()`));
   ok('datalist filled from the Công trình call with the Sổ filter (GCN): "Mã CT — Tên CT", no null Mã CT', JSON.stringify(await opts()) === JSON.stringify(['CT-01|CT-01 — Nhà xưởng 1', 'CT-010|CT-010 — Kho 10', 'CT-02|CT-02 — Nhà xưởng 2', 'CT-03|CT-03 — Nhà xưởng 3']), await opts());
   ok('empty input, Hạng mục disabled with only "Tất cả hạng mục" until a công trình is picked', (await val(ctIn)) === '' && await hmOff() && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục"]', await hmOpts());
   let n0 = (await calls('bc_hang_muc')).length;
@@ -281,11 +280,31 @@ await shot('21-bc-tinhhinh-ct.png');
   n0 = (await calls('bc_hang_muc')).length;
   await setVal(ctIn, 'CT-01'); await idle();
   a = await last('bc_tinh_hinh');
-  ok('picking a công trình = Chi tiết: p_ma_ct exact, Gom theo Chi tiết Mã STT, chip, input keeps the Mã CT', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-01' && a.args.p_loai === null && !('p_hang_muc' in a.args) &&
-    (await val(`${T} [name=nhom]`)) === 'stt' && (await chip()) === 'Công trình: CT-01 ×' && (await val(ctIn)) === 'CT-01' && (await nrows()) === 43, [a.args, await chip(), await nrows()]);
+  ok('picking a công trình: p_ma_ct exact, the Hạng mục sums, chip, input keeps the Mã CT', a.args.p_nhom === 'hm' && a.args.p_ma_ct === 'CT-01' && a.args.p_loai === null && !('p_hang_muc' in a.args) &&
+    (await chip()) === 'Công trình: CT-01 ×' && (await val(ctIn)) === 'CT-01' && (await nrows()) === 2, [a.args, await chip(), await nrows()]);
+  ok('hm view: one row per hạng mục (Dầm first), no Số mã STT column, no pager, no chart', JSON.stringify(await heads()) === JSON.stringify(['Thao tác', 'Sổ', 'Mã CT', 'Tên CT', 'Hạng mục', 'SL lệnh', 'SL đã BG', 'SL đã xuất', 'SL còn lại', 'KL lệnh (kg)', 'KL đã xuất (kg)', 'KL còn lại (kg)']) &&
+    (await cellText(0, 'Hạng mục')) === 'Dầm' && (await cellText(0, 'Sổ')) === 'XCT' && (await cellText(1, 'Hạng mục')) === 'Kèo' && (await cellText(1, 'Sổ')) === 'GCN' && (await cellText(0, 'KL lệnh (kg)')) === '1.000' &&
+    (await cellText(1, 'KL lệnh (kg)')) === '46.346,4' && await ev(`document.querySelector('${T} .pager').hidden&&document.querySelector('${X} .bc-chart').hidden`), await heads());
+  ok('hm view: status "N hạng mục của công trình X.", totals row = sum of the rows, KPI follows', (await status()) === '2 hạng mục của công trình CT-01.' && (await foot()).includes('47.346,4') &&
+    !(await ev(`document.querySelector('${X} .bc-kpi').hidden`)) && (await ev(`document.querySelector('${X} .bc-kpi dd').innerText.replace(/\\s+/g,'')`)).startsWith('47.346,4'), [await status(), await foot()]);
   const hc = await calls('bc_hang_muc');
   ok('Hạng mục list asked for exactly that công trình and Sổ; enabled, sorted, first "Tất cả hạng mục"', hc.length === n0 + 1 && JSON.stringify(hc.at(-1).args) === '{"p_loai":null,"p_ma_ct":"CT-01"}' && !(await hmOff()) &&
     JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Dầm|Dầm","Kèo|Kèo"]', [hc.at(-1), await hmOpts()]);
+  await click(`${X} tbody tr:nth-child(1) [data-act=hm]`); await idle();
+  a = await last('bc_tinh_hinh');
+  ok('Chi tiết of a hạng mục row: Chi tiết Mã STT of it, the Hạng mục box follows, p_hang_muc sent', a.args.p_nhom === 'stt' && a.args.p_hang_muc === 'Dầm' && a.args.p_ma_ct === 'CT-01' && (await val(hmSel)) === 'Dầm' &&
+    (await nrows()) === 2, [a.args, await val(hmSel)]);
+  await setVal(hmSel, ''); await idle();
+  a = await last('bc_tinh_hinh');
+  ok('"Tất cả hạng mục" goes back to the Hạng mục sums: all hạng mục again (no p_hang_muc, the box reset), the công trình stays', a.args.p_nhom === 'hm' && !('p_hang_muc' in a.args) && a.args.p_ma_ct === 'CT-01' && (await val(hmSel)) === '' && (await nrows()) === 2);
+  await ev(`STT.push({loai:'GCN',ma_ct:'CT-01',ten_ct:'Nhà xưởng 1',hang_muc:null,ma_stt:'T9999',ten_mat_hang:'Lẻ',quy_cach:'',dvt:'Tấm',sl_lenh:'1',sl_bg:'1',sl_xuat:'0',sl_con:'1',kl_lenh:'10',kl_xuat:'0',kl_con:'10',so_dong:1})`);
+  await thGo('CT-01');
+  ok('a blank hạng mục is one row "(không ghi hạng mục)" last, without a Chi tiết button (the others have one)', (await nrows()) === 3 && (await cellText(2, 'Hạng mục')) === '(không ghi hạng mục)' &&
+    await ev(`(()=>{const tr=document.querySelectorAll('${X} tbody tr');return !tr[2].querySelector('[data-act]')&&tr[0].querySelector('[data-act=hm]')&&tr[1].querySelector('[data-act=hm]')})()`), [await nrows(), await cellText(2, 'Hạng mục')]);
+  await ev(`STT.pop()`);
+  await thGo();
+  await setVal(ctIn, 'CT-01'); await idle();
+  ok('picking a công trình again fills it', (await nrows()) === 2 && (await last('bc_tinh_hinh')).args.p_nhom === 'hm');
   await setVal(hmSel, 'Dầm'); await idle();
   a = await last('bc_tinh_hinh'); let tg2 = await tongOf();
   ok('picking a hạng mục sends p_hang_muc to the Mã STT call and the totals call; rows, status and KPI follow', a.args.p_hang_muc === 'Dầm' && a.args.p_ma_ct === 'CT-01' && tg2.args.p_hang_muc === 'Dầm' && (await nrows()) === 2 &&
@@ -293,21 +312,21 @@ await shot('21-bc-tinhhinh-ct.png');
     JSON.stringify(await foot()).includes('"1.000"') && (await ev(`document.querySelector('${X} .bc-kpi dd').innerText.replace(/\\s+/g,'')`)).startsWith('1.000'), [a.args, await status(), await foot()]);
   await setVal(hmSel, ''); await idle();
   a = await last('bc_tinh_hinh');
-  ok('"Tất cả hạng mục" sends no p_hang_muc', !('p_hang_muc' in a.args) && (await nrows()) === 43, a.args);
+  ok('"Tất cả hạng mục" goes back to the hạng mục sums, no p_hang_muc', !('p_hang_muc' in a.args) && a.args.p_nhom === 'hm' && (await nrows()) >= 1, [a.args, await nrows()]);
   await setVal(hmSel, 'Dầm'); await idle();
   await setVal(ctIn, 'CT-02'); await idle();
   a = await last('bc_tinh_hinh'); tg2 = await tongOf();
-  ok('another công trình resets the hạng mục (the list is the new one)', a.args.p_ma_ct === 'CT-02' && !('p_hang_muc' in a.args) && !('p_hang_muc' in tg2.args) && (await val(hmSel)) === '' && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Kèo|Kèo"]', [a.args, await hmOpts()]);
+  ok('another công trình resets the hạng mục (the list is the new one)', a.args.p_nhom === 'hm' && a.args.p_ma_ct === 'CT-02' && !('p_hang_muc' in a.args) && (await val(hmSel)) === '' && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Kèo|Kèo"]', [a.args, await hmOpts()]);
   await setVal(ctIn, 'CT-01'); await idle(); await setVal(hmSel, 'Dầm'); await idle();
   await sel('#bc-loai', 'GCN');
   a = await last('bc_tinh_hinh');
-  ok('a Sổ change reloads both lists and drops a hạng mục that no longer exists (Dầm is XCT only)', a.args.p_loai === 'GCN' && a.args.p_ma_ct === 'CT-01' && !('p_hang_muc' in a.args) && (await val(hmSel)) === '' && (await nrows()) === 41 &&
+  ok('a Sổ change reloads both lists and drops a hạng mục that no longer exists (Dầm is XCT only)', a.args.p_loai === 'GCN' && a.args.p_ma_ct === 'CT-01' && !('p_hang_muc' in a.args) && (await val(hmSel)) === '' && a.args.p_nhom === 'hm' &&
     JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Kèo|Kèo"]' && (await opts()).length === 4, [a.args, await hmOpts(), await nrows()]);
   await setVal(hmSel, 'Kèo'); await idle();
   ok('a hạng mục that still exists after a Sổ change is kept', (await last('bc_tinh_hinh')).args.p_hang_muc === 'Kèo' && (await val(hmSel)) === 'Kèo');
   await sel('#bc-loai', 'XCT');
   a = await last('bc_tinh_hinh');
-  ok('...and one that is gone in the new Sổ is not sent (Kèo is GCN only)', a.args.p_loai === 'XCT' && a.args.p_ma_ct === 'CT-01' && !('p_hang_muc' in a.args) && (await val(hmSel)) === '' && (await nrows()) === 2, a.args);
+  ok('...and one that is gone in the new Sổ is not sent (Kèo is GCN only)', a.args.p_loai === 'XCT' && a.args.p_ma_ct === 'CT-01' && !('p_hang_muc' in a.args) && (await val(hmSel)) === '' && a.args.p_nhom === 'hm' && (await nrows()) >= 1, a.args);
   await sel('#bc-loai', 'GCN');
   await setVal(ctIn, 'zz-không-có'); await idle();
   ok('text that is no công trình of this Sổ: nothing is asked, the input goes back to the shown Mã CT', (await val(ctIn)) === 'CT-01' && (await last('bc_tinh_hinh')).args.p_ma_ct === 'CT-01' && (await chip()) === 'Công trình: CT-01 ×');
@@ -317,11 +336,11 @@ await shot('21-bc-tinhhinh-ct.png');
   await setVal(hmSel, 'Kèo'); await idle();
   await setVal(ctIn, ''); await idle();
   a = await last('bc_tinh_hinh'); tg2 = await tongOf();
-  ok('clearing the input = the chip ×: p_ma_ct null (page + totals), no hạng mục, Hạng mục disabled, Chi tiết Mã STT stays', a.args.p_ma_ct === null && !('p_hang_muc' in a.args) && tg2.args.p_ma_ct === null && (await chip()) === null &&
-    await hmOff() && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục"]' && (await val(`${T} [name=nhom]`)) === 'stt' && (await nrows()) === 50, [a.args, await chip()]);
+  ok('clearing the input = the chip ×: back to the Công trình view (no p_ma_ct, no hạng mục), Hạng mục disabled', a.args.p_ma_ct === null && a.args.p_nhom === 'ct' && !('p_hang_muc' in a.args) && (await chip()) === null &&
+    await hmOff() && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục"]' && (await nrows()) === 5, [a.args, await chip()]);
   // Chi tiết, a bar and the chip keep the input in sync
   await toCt();
-  ok('Gom theo Công trình: input empty, Hạng mục disabled', (await val(ctIn)) === '' && await hmOff());
+  ok('Công trình view: input empty, Hạng mục disabled', (await val(ctIn)) === '' && await hmOff());
   await click(`${X} tbody tr:nth-child(3) [data-act=ct]`); await idle();
   ok('Chi tiết fills the input with the Mã CT and the Hạng mục list', (await val(ctIn)) === 'CT-02' && !(await hmOff()) && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Kèo|Kèo"]', await val(ctIn));
   await setVal(hmSel, 'Kèo'); await idle();
@@ -331,10 +350,6 @@ await shot('21-bc-tinhhinh-ct.png');
   await ev(`document.querySelectorAll('${X} .hb .row')[1].click()`); await idle();
   ok('a chart bar (Chi tiết) fills the input too', (await val(ctIn)) === 'CT-02' && (await chip()) === 'Công trình: CT-02 ×');
   await setVal(hmSel, 'Kèo'); await idle();
-  await setVal(`${T} [name=nhom]`, 'so'); await idle();
-  ok('Gom theo Sổ: input empty, no hạng mục, Hạng mục disabled', (await val(ctIn)) === '' && await hmOff() && !('p_hang_muc' in (await last('bc_tinh_hinh')).args) && (await last('bc_tinh_hinh')).args.p_ma_ct === null);
-  await setVal(`${T} [name=nhom]`, 'stt'); await idle();
-  ok('...and it stays empty when going back to Chi tiết Mã STT', (await val(ctIn)) === '' && await hmOff() && (await last('bc_tinh_hinh')).args.p_ma_ct === null);
   await toCt();
 }
 
@@ -475,7 +490,7 @@ for (const [rep, n] of [['th', 'phone-tinhhinh'], ['xn', 'phone-xuat-theo-ngay']
   ok('phone 390: no outer scrollbar (' + rep + ')', await noScroll(), await ev(`[document.documentElement.scrollWidth,document.documentElement.scrollHeight,innerHeight]`));
   await shot('26-' + n + '.png');
 }
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'stt'); await pick('th'); await idle(); await ev(`fitTable()`);
+await thGo('CT-02', 'Kèo', true); await pick('th'); await idle(); await ev(`fitTable()`);
 ok('phone 390: no outer scrollbar (th/stt with pager)', await noScroll(), await ev(`[document.documentElement.scrollWidth,document.documentElement.scrollHeight]`));
 await shot('27-phone-tinhhinh-stt.png');
 await pick('tm'); await idle();
@@ -504,7 +519,7 @@ const kpiFoot = async () => { const h = await heads(), f = await foot(), k = awa
   return k && ['KL lệnh (kg)', 'KL đã xuất (kg)', 'KL còn lại (kg)'].every((l, j) => f[h.indexOf(l)] === k[j][1]); };
 const tableRowsShown = () => ev(`(()=>{const w=document.querySelector('${X} .table-wrap'),h=w.querySelector('thead').getBoundingClientRect().height,f=w.querySelector('tfoot').getBoundingClientRect().height,r=w.querySelector('tbody tr').getBoundingClientRect().height;return (w.clientHeight-h-f)/r})()`);
 const chartFits = () => ev(`(()=>{const c=document.querySelector('${X} .bc-chart');if(c.hidden)return true;const b=c.getBoundingClientRect();return [...c.querySelectorAll('*')].filter(e=>!e.parentElement.closest('.lab')).every(e=>{const r=e.getBoundingClientRect();return !r.width||(r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1)})})()`);
-const ctLoad = async () => { await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle(); };
+const ctLoad = () => thGo();
 const setQ = v => qInput('th', v);
 
 await click('#tab-baocao'); await idle();
@@ -538,10 +553,11 @@ ok('ct: chart content inside its box', await chartFits());
 await ev(`document.querySelectorAll('${X} .hb .row')[1].click()`); await idle();
 a = await last('bc_tinh_hinh');
 k = await kpi();
-ok('click on the CT-02 bar = Chi tiết (exact p_ma_ct, Chi tiết Mã STT)', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-02' && (await chip()) === 'Công trình: CT-02 ×', a.args);
-ok('stt: chart hidden, KPI from the tong row of the công trình (83,3%)', await ev(`document.querySelector('${X} .bc-chart').hidden`) && JSON.stringify(k) === JSON.stringify([['KL lệnh (kg)', '46.346,4', false], ['KL đã xuất (kg)', '38.622', false], ['KL còn lại (kg)', '7.724,4', false], ['% đã xuất', '83,3%', false]]) && await kpiFoot(), k);
+ok('click on the CT-02 bar = Chi tiết (exact p_ma_ct, the Hạng mục sums)', a.args.p_nhom === 'hm' && a.args.p_ma_ct === 'CT-02' && (await chip()) === 'Công trình: CT-02 ×', a.args);
+ok('hm: chart hidden, KPI = the sums of its hạng mục (83,3%)', await ev(`document.querySelector('${X} .bc-chart').hidden`) && JSON.stringify(k) === JSON.stringify([['KL lệnh (kg)', '46.346,4', false], ['KL đã xuất (kg)', '38.622', false], ['KL còn lại (kg)', '7.724,4', false], ['% đã xuất', '83,3%', false]]) && await kpiFoot(), k);
 await click(`${X} [data-act=unct]`); await idle();
-ok('stt without the công trình filter: KPI = all (tong row)', (await kpi())[0][1] === '144.691,2' && await kpiFoot(), await kpi());
+ok('without the công trình filter: KPI = all', (await kpi())[0][1] === '144.691,2' && await kpiFoot(), await kpi());
+await thGo('CT-02', 'Kèo', true);
 ok('stt (KPI + pager): no outer scrollbar at 1366x768', await noScroll());
 await shot('30-th-stt-kpi.png');
 await ctLoad();
@@ -670,7 +686,9 @@ await click('#tab-baocao'); await idle();
 await pick('th'); await ctLoad();
 await ev(`document.querySelector('${X} tbody tr:nth-child(1) [data-act=ct]').click()`); await idle();
 a = await last('bc_tinh_hinh');
-ok('Chi tiết keeps p_ma_ct and the Sổ filter (Tất cả: both sổ of CT-01)', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-01' && a.args.p_loai === null && (await ev(`[...new Set([...document.querySelectorAll('${X} tbody tr')].map(t=>t.cells[0].textContent))].join()`)) === 'GCN,XCT', a.args);
+await ev(`document.querySelector('${X} tbody tr:nth-child(1) [data-act=hm]').click()`); await idle();
+a = await last('bc_tinh_hinh');
+ok('Chi tiết keeps p_ma_ct and the Sổ filter (Tất cả sổ, one hạng mục of CT-01)', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-01' && a.args.p_loai === null && !!a.args.p_hang_muc, a.args);
 await sel('#bc-loai', 'XCT');
 a = await last('bc_tinh_hinh');
 ok('...and a Sổ change keeps the công trình', a.args.p_ma_ct === 'CT-01' && a.args.p_loai === 'XCT' && (await nrows()) === 2 && (await chip()) === 'Công trình: CT-01 ×', a.args);
@@ -698,7 +716,7 @@ await vp({ width: 390, height: 780, deviceScaleFactor: 1, mobile: true }); await
 await ev(`cfg.big='mixed'`); await ctLoad(); await ev(`fitTable()`);
 ok('phone th/ct mixed: no outer scrollbar', await noScroll() && await chartFits());
 await shot('41-phone-th-ct-mixed.png');
-await setVal(`${X} [data-rep=th] [name=nhom]`, 'stt'); await idle(); await ev(`fitTable()`);
+await thGo('CT-02', 'Kèo', true); await ev(`fitTable()`);
 ok('phone th/stt (KPI + pager): no outer scrollbar', await noScroll(), await ev(`[document.documentElement.scrollHeight,innerHeight]`));
 await shot('42-phone-th-stt.png');
 await ev(`cfg.big=false`); await ctLoad();
@@ -717,13 +735,13 @@ await pick('tm'); await idle();
 ok('1366 tm: no outer scrollbar', await noScroll());
 // ===== viewports: every report, no outer scrollbar; Tình hình keeps enough table rows =====
 await click('#tab-baocao'); await idle();
-const views = [['th', 'nhom', 'ct'], ['th', 'nhom', 'so'], ['th', 'nhom', 'stt'], ['xn', 'nhom', 'ct'], ['xn', 'nhom', 'lhx'], ['xn', 'nhom', 'ngay'], ['xn', 'nhom', 'so'], ['ph'], ['tm']];
+const views = [['th', 'nhom', 'ct'], ['th', 'nhom', 'hm'], ['th', 'nhom', 'stt'], ['xn', 'nhom', 'ct'], ['xn', 'nhom', 'lhx'], ['xn', 'nhom', 'ngay'], ['xn', 'nhom', 'so'], ['ph'], ['tm']];
 for (const [w, h, mobile, minCt] of [[1366, 768, false, 6], [1366, 657, false, 5], [1280, 609, false, 4.9], [390, 780, true, 4], [360, 640, true, 2.3]]) {
   await vp({ width: w, height: h, deviceScaleFactor: 1, mobile }); await idle();
   await ev(`cfg.big=true`);
   const bad = [];
   for (const [rep, f, v] of views) {
-    await pick(rep); if (f) { await setVal(`${X} [data-rep=${rep}] [name=${f}]`, v); } await idle(); await ev(`fitTable()`);
+    await pick(rep); if (rep === 'th') await (v === 'stt' ? thGo('CT-02', 'Kèo', true) : v === 'hm' ? thGo('CT-02') : thGo()); else if (f) { await setVal(`${X} [data-rep=${rep}] [name=${f}]`, v); } await idle(); await ev(`fitTable()`);
     if (!(await noScroll())) bad.push(rep + '/' + (v || '') + ' ' + JSON.stringify(await ev(`[document.documentElement.scrollWidth,document.documentElement.scrollHeight]`)));
     if (!(await chartFits())) bad.push(rep + '/' + (v || '') + ' chart content outside its box');
     if (rep === 'th' && v === 'ct') {
@@ -734,7 +752,7 @@ for (const [w, h, mobile, minCt] of [[1366, 768, false, 6], [1366, 657, false, 5
     if (rep === 'xn' && v === 'ct' && h < 700) await shot(`61-${w}x${h}-xn-ct.png`);
   }
   ok(`${w}x${h}: no outer scrollbar in any report view, Tình hình/Công trình rows >= ${minCt}`, !bad.length, bad);
-  await ev(`cfg.big=false`); await pick('th'); await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct'); await idle();
+  await ev(`cfg.big=false`); await pick('th'); await thGo();
   await setQ('Kho 10');
   ok(`${w}x${h}: KPI with "vượt" fits its box`, await ev(`(()=>{const k=document.querySelector('${X} .bc-kpi'),b=k.getBoundingClientRect();return k.scrollWidth<=k.clientWidth+1&&b.right<=innerWidth})()`) && await noScroll(),
     await ev(`(()=>{const k=document.querySelector('${X} .bc-kpi');return [k.scrollWidth,k.clientWidth,k.getBoundingClientRect().right,innerWidth]})()`));

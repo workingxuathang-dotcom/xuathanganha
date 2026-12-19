@@ -12,8 +12,8 @@ const SLKL = [c('sl_lenh', 'SL lệnh', 'num'), c('sl_bg', 'SL đã BG', 'num'),
 const XUAT = [c('so_phieu', 'Số phiếu', 'num'), c('so_dong', 'Số dòng', 'num'), c('sl', 'Số lượng', 'num'), c('kl', 'KL (kg)', 'num')];
 // One column set per view (a report, or a report + its "Gom theo").
 const BC_COLS = {
-  ct: [c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'), SOC, c('so_dong', 'Số mã STT', 'num'), ...SLKL],
-  so: [c('loai', 'Sổ', 'soten'), c('so_dong', 'Số mã STT', 'num'), ...SLKL],
+  ct: [c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'), SOC, ...SLKL],
+  hm: [SOC, c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'), c('hang_muc', 'Hạng mục', 'hm0'), ...SLKL],
   stt: [SOC, c('ma_ct', 'Mã CT'), c('ten_ct', 'Tên CT'), c('hang_muc', 'Hạng mục'), c('ma_stt', 'Mã STT'), c('ten_mat_hang', 'Tên mặt hàng'),
     c('quy_cach', 'Quy cách'), c('dvt', 'ĐVT'), ...SLKL],
   xn_ct: [c('nhom', 'Mã CT'), c('ten', 'Tên CT'), ...XUAT],
@@ -24,11 +24,13 @@ const BC_COLS = {
     c('loai_hinh_xuat', 'Loại hình xuất'), ...XUAT.slice(1)],
   tm: [c('thang', 'Tháng', 'thang'), ...XUAT]
 };
-const BC_UNIT = { ct: 'công trình', so: 'sổ', stt: 'Mã STT', xn_ct: 'công trình', xn_lhx: 'loại hình xuất', xn_ngay: 'ngày', xn_so: 'sổ', ph: 'phiếu' };
+const BC_UNIT = { ct: 'công trình', hm: 'hạng mục', stt: 'Mã STT', xn_ct: 'công trình', xn_lhx: 'loại hình xuất', xn_ngay: 'ngày', xn_so: 'sổ', ph: 'phiếu' };
 const soNames = v => v == null ? '' : String(v).split(', ').map(k => SO[k] || k).join(', ');
 const BC_ACT = { // the button column of a view
   ct: (r, i) => r.ma_ct == null ? '' : // a null Mã CT cannot be asked for exactly
     '<button class="btn sm" type="button" data-act="ct" data-i="' + i + '" aria-label="Xem chi tiết Mã STT của ' + esc(r.ma_ct) + '">Chi tiết</button>',
+  hm: (r, i) => r.hang_muc == null ? '' : // a blank hạng mục cannot be asked for exactly
+    '<button class="btn sm" type="button" data-act="hm" data-i="' + i + '" aria-label="Xem chi tiết Mã STT của hạng mục ' + esc(r.hang_muc) + '">Chi tiết</button>',
   ph: (r, i) => '<button class="btn sm" type="button" data-act="in" data-i="' + i + '" aria-label="In phiếu ' + esc(r.so_pxk) + ', sổ ' + esc(soNames(r.loai)) + '">In phiếu</button>'
 };
 // rep: report shown (kept for the browser session); rows/cols: what the table shows, read by the block copy; th/ph: paging;
@@ -70,7 +72,7 @@ function buildBc() {
       Object.keys(SO).map(k => '<option value="' + k + '">' + SO[k] + ' (' + k + ')</option>').join('') + '</select></label>' +
     '<fieldset class="seg"><legend class="sr-only">Báo cáo</legend>' + Object.keys(BC_REPS).map(k => '<label><input type="radio" name="bc" value="' + k + '"' +
       (k === bc.rep ? ' checked' : '') + '><span>' + BC_REPS[k] + '</span></label>').join('') + '</fieldset>' +
-    '<div class="toolbar" data-rep="th">' + gom([['ct', 'Công trình'], ['stt', 'Chi tiết Mã STT'], ['so', 'Sổ']]) +
+    '<div class="toolbar" data-rep="th">' + 
       '<label class="f"><span>Công trình</span><input type="text" name="ct" list="bc-ct-list" autocomplete="off" placeholder="Công trình: gõ để tìm"></label><datalist id="bc-ct-list"></datalist>' +
       '<label class="f"><span>Hạng mục</span><select name="hm" disabled><option value="">Tất cả hạng mục</option></select></label>' +
       search('Mã CT, Tên CT, Hạng mục, Mã STT, Tên mặt hàng') + '<button class="btn chip" type="button" data-act="unct" title="Bỏ lọc công trình" hidden></button>' +
@@ -105,7 +107,7 @@ function buildBc() {
     if (el.name === 'q' || el.classList.contains('pagego')) return; // handled on input / by wirePager
     if (el.name === 'bc') { bc.rep = el.value; sessionStorage.setItem('bc', el.value); showRep(); }
     else if (el.name === 'ct') return thPick(el.value);
-    else if (el.name === 'hm') { bc.hangMuc = el.value || null; bc.th.page = 0; }
+    else if (el.name === 'hm') { bc.hangMuc = el.value || null; bc.th.page = 0; } // a hạng mục = its Mã STT lines, none = the hạng mục sums
     else if (el.name === 'loai') { bc.th.page = bc.ph.page = 0; bcColour(); } // both paged reports now show another set
     else if (bc[bc.rep]) bc[bc.rep].page = 0;
     loadBc();
@@ -120,14 +122,17 @@ function buildBc() {
     else if (act === 'next') { s.page++; loadBc(true); }
     else if (act === 'yr') { const y = $('[name=nam]', el); y.value = (Math.round(Number(y.value)) || new Date().getFullYear()) + Number(b.dataset.d); loadBc(); }
     else if (act === 'reload') { bcStale(); loadBc(); }
-    else if (act === 'ct') { // drill down to the Mã STT of exactly this Mã CT (Tìm is a substring search, so it is not used)
+    else if (act === 'ct') { // drill down to the hạng mục of exactly this Mã CT (Tìm is a substring search, so it is not used)
       if (bc.rep !== 'th') { // from Tổng quan: open Tình hình, same Sổ filter
         bc.rep = 'th'; sessionStorage.setItem('bc', 'th'); $('input[name=bc][value=th]', p).checked = true; showRep();
       }
-      const el = bar('th');
-      $('[name=nhom]', el).value = 'stt';
       bc.maCt = r.ma_ct;
       bc.hangMuc = null;
+      bc.th.page = 0;
+      loadBc();
+      $('.table-wrap', p).focus();
+    } else if (act === 'hm') { // the Mã STT lines of this hạng mục (the Hạng mục box follows)
+      bc.hangMuc = r.hang_muc;
       bc.th.page = 0;
       loadBc();
       $('.table-wrap', p).focus();
@@ -137,13 +142,12 @@ function buildBc() {
   showRep();
 }
 
-// The Công trình box: a listed Mã CT = "Chi tiết" of it (Chi tiết Mã STT); empty = the chip "×"; any other text goes back to what is shown.
+// The Công trình box: a listed Mã CT = its hạng mục summed; empty = the chip "×"; any other text goes back to what is shown.
 function thPick(text) {
   const el = $('.toolbar[data-rep=th]', $('#panel-baocao')), ci = $('[name=ct]', el), v = text.trim();
   const o = v && [...$$('#bc-ct-list option')].find(x => x.value === v || x.label === v);
   ci.value = o ? o.value : v ? bc.maCt ?? '' : '';
   if (v && !o || (o ? o.value : null) === bc.maCt) return; // not a công trình of this Sổ, or the one already shown: nothing to ask
-  if (o) $('[name=nhom]', el).value = 'stt';
   bc.maCt = o ? o.value : null;
   bc.hangMuc = null;
   bc.th.page = 0;
@@ -242,10 +246,10 @@ async function loadBc(keep) { // keep: a pager step, the row count of the same l
     return renderDash(d);
   }
   if (rep === 'th') {
-    view = val('nhom');
-    if (view !== 'stt') bc.maCt = null; // back to Công trình / Sổ: the drill-down filter ends, and its hạng mục with it
+    if (bc.maCt == null) bc.hangMuc = null;
     const lists = thLists(el, loai);
     if (bc.hangMuc != null) { await lists; if (req !== bc.req) return; } // a Sổ change: is the hạng mục still there?
+    view = bc.maCt == null ? 'ct' : bc.hangMuc == null ? 'hm' : 'stt'; // the flow: all công trình, a công trình's hạng mục, one hạng mục's Mã STT
     const ci = $('[name=ct]', el);
     if (document.activeElement !== ci) ci.value = bc.maCt ?? ''; // Chi tiết, a chart bar and the chip keep the box in step
     $('[name=hm]', el).value = bc.hangMuc ?? '';
@@ -291,7 +295,7 @@ async function loadBc(keep) { // keep: a pager step, the row count of the same l
   if (pg) { if (r.count != null || pg.page === 0) { pg.count = r.count || 0; pg.ck = pg.next; } showPager(el, pg); }
   st.textContent = !rows.length ? 'Không có dữ liệu.'
     : rep === 'tm' ? 'Năm ' + nam + (tot.so_dong ? '.' : ': chưa có dòng xuất kho nào.')
-    : (pg ? pg.count : rows.length).toLocaleString('vi-VN') + ' ' + BC_UNIT[view] + (view === 'stt' && bc.maCt != null ? ' của công trình ' + bc.maCt + (bc.hangMuc != null ? ', hạng mục ' + bc.hangMuc : '') : '') +
+    : (pg ? pg.count : rows.length).toLocaleString('vi-VN') + ' ' + BC_UNIT[view] + ((view === 'stt' || view === 'hm') && bc.maCt != null ? ' của công trình ' + bc.maCt + (view === 'stt' && bc.hangMuc != null ? ', hạng mục ' + bc.hangMuc : '') : '') +
       (q ? ' khớp tìm kiếm' : '') + (rep === 'ph' ? ', mới nhất ở trên.' : '.');
   const at = Math.min(call.at, tong ? tong.at : Infinity);
   if (Date.now() - at > 60000) st.textContent += ' Số liệu lúc ' + hhmm(at) + '.'; // from memory: say how old
@@ -301,7 +305,7 @@ async function loadBc(keep) { // keep: a pager step, the row count of the same l
 function bcTd(v, x) {
   if (x.t === 'pct') return '<td class="n">' + (v == null ? '—' : esc(PCT.format(v))) + '</td>';
   if (x.t !== 'num') {
-    const s = x.t === 'thang' ? 'Tháng ' + v : x.t === 'soten' ? soNames(v) : fmt(v, x.t);
+    const s = x.t === 'thang' ? 'Tháng ' + v : x.t === 'soten' ? soNames(v) : x.t === 'hm0' ? v ?? '(không ghi hạng mục)' : fmt(v, x.t);
     return '<td title="' + esc(x.t === 'so' ? soNames(v) : s) + '">' + esc(s) + '</td>';
   }
   return x.k.endsWith('_con') && v < 0 // exported more than ordered: marked with a word, not only the colour
@@ -322,10 +326,10 @@ function renderBc(view, rows, tot, o) {
     cols.map((x, j) => !j && !act ? '<td>Tổng cộng</td>' : x.t === 'num' && tot[x.k] != null ? bcTd(tot[x.k], x) : '<td></td>').join('') + '</tr>' : '';
   $('.table-wrap', p).setAttribute('aria-label', 'Bảng ' + BC_REPS[bc.rep]);
   // KPI strip and chart, drawn again from these rows on every load. The chart is aria-hidden: the table is the accessible version.
-  kpi.hidden = !['ct', 'stt', 'so'].includes(view);
+  kpi.hidden = !['ct', 'hm', 'stt'].includes(view);
   kpi.innerHTML = kpi.hidden ? '' : bcKpi(tot || {});
   $('.bc-body', p).dataset.view = view;
-  $('.bc-body', p).classList.toggle('bc-band', view === 'ct' || view === 'so'); // KPI + chart above a wide table
+  $('.bc-body', p).classList.toggle('bc-band', view === 'ct'); // KPI + chart above a wide table
   ch.hidden = !draw;
   ch.innerHTML = !draw ? '' : rows.length ? draw(view, rows, o) : '<p class="none">Không có dữ liệu để vẽ biểu đồ.</p>';
   fitTable();
@@ -339,7 +343,7 @@ const fmtTan = kg => { const t = kg / 1000, a = Math.abs(t); return TANF[a >= 10
 const n6 = v => Math.round((Number(v) || 0) * 1e6) / 1e6; // a float sum: -1e-13 is zero, not "vượt"
 // Nothing ordered: no percentage. 99,96% is not shown as 100% while something is left, nor 100,04% once past the order.
 const pctDone = (l, x, con) => l > 0 ? PCT.format(con > 0 ? Math.min(x / l, .999) : con < 0 ? Math.max(x / l, 1.001) : 1) : '—';
-const BC_CHART = { ct: bcHbars, so: bcHbars, xn_ct: bcHbars, xn_lhx: bcHbars, xn_so: bcHbars, xn_ngay: bcDays, tm: bcMonths };
+const BC_CHART = { ct: bcHbars, xn_ct: bcHbars, xn_lhx: bcHbars, xn_so: bcHbars, xn_ngay: bcDays, tm: bcMonths };
 
 // Tình hình KPI strip, from the totals row, so it follows Tìm, "Chỉ dòng còn hàng" and the công trình filter.
 // Each amount twice, exact and short (CSS shows the short one on a phone). Next to the chart, the swatches are its legend.
@@ -357,8 +361,8 @@ function bcKpi(t) {
 // Tình hình: the KL lệnh bar is split into đã xuất and còn lại (legend: the KPI swatches); past the order
 // (KL còn lại < 0, "vượt" in the table) the extra goes on as a hatched piece flagged "vượt", never as a negative segment.
 function bcHbars(view, rows) {
-  const th = view === 'ct' || view === 'so', bySo = view === 'so' || view === 'xn_so', kv = th ? 'kl_lenh' : 'kl';
-  const kn = view === 'ct' ? 'ma_ct' : view === 'so' ? 'loai' : 'nhom', kt = view === 'ct' ? 'ten_ct' : 'ten';
+  const th = view === 'ct', bySo = view === 'xn_so', kv = th ? 'kl_lenh' : 'kl';
+  const kn = view === 'ct' ? 'ma_ct' : 'nhom', kt = view === 'ct' ? 'ten_ct' : 'ten';
   const pos = v => Math.max(0, n6(v));
   const top = rows.map((r, i) => ({ r, i })).sort((a, b) => pos(b.r[kv]) - pos(a.r[kv])).slice(0, 10);
   top.forEach(b => {
