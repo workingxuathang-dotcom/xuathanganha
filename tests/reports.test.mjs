@@ -14,7 +14,7 @@ STT.push(...[['XCT','CT-01','Nhà xưởng 1','T0001'],['XCT','CT-01','Nhà xư�
   .map(([loai,ma_ct,ten_ct,ma_stt])=>({loai,ma_ct,ten_ct,hang_muc:'Dầm',ma_stt,ten_mat_hang:'Thép I',quy_cach:'I200',dvt:'Cây',sl_lenh:'5',sl_bg:'5',sl_xuat:'2',sl_con:'3',kl_lenh:'500',kl_xuat:'200',kl_con:'300',so_dong:1})));
 const NUMS=['sl_lenh','sl_bg','sl_xuat','sl_con','kl_lenh','kl_xuat','kl_con'], NOTXT={ma_ct:null,ten_ct:null,hang_muc:null,ma_stt:null,ten_mat_hang:null,quy_cach:null,dvt:null};
 const agg=rs=>{const o={so_dong:rs.length};NUMS.forEach(k=>{o[k]=String(rs.reduce((t,x)=>t+ +x[k],0))});return o};
-const thRows=(a,qq)=>{const s=STT.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&(a.p_ma_ct==null||x.ma_ct===a.p_ma_ct)&&qq([x.ma_ct,x.ten_ct,x.hang_muc,x.ma_stt,x.ten_mat_hang].filter(v=>v!=null).join(' '))&&(!a.p_chi_con||+x.sl_con>0));
+const thRows=(a,qq)=>{const s=STT.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&(a.p_ma_ct==null||x.ma_ct===a.p_ma_ct)&&(a.p_hang_muc==null||x.hang_muc===a.p_hang_muc)&&qq([x.ma_ct,x.ten_ct,x.hang_muc,x.ma_stt,x.ten_mat_hang].filter(v=>v!=null).join(' '))&&(!a.p_chi_con||+x.sl_con>0));
   if(a.p_nhom==='stt')return s;
   if(a.p_nhom==='tong')return[{loai:null,...NOTXT,...agg(s)}];
   if(a.p_nhom==='so')return[...new Set(s.map(x=>x.loai))].sort().map(l=>({...NOTXT,loai:l,...agg(s.filter(x=>x.loai===l))}));
@@ -46,6 +46,7 @@ window.handle=function(q){const has=(op)=>q.ops.find(o=>o[0]===op);
     const qq=s=>!a.p_q||s.toLowerCase().includes(a.p_q.toLowerCase());
     let all=[];
     if(q.t==='rpc:bc_tinh_hinh')all=cfg.big?bigTh(a,qq):thRows(a,qq);
+    else if(q.t==='rpc:bc_hang_muc')all=[...new Set(STT.filter(x=>x.ma_ct===a.p_ma_ct&&(a.p_loai==null||x.loai===a.p_loai)&&x.hang_muc).map(x=>x.hang_muc))].sort().map(h=>({hang_muc:h,so_dong:STT.filter(x=>x.ma_ct===a.p_ma_ct&&x.hang_muc===h&&(a.p_loai==null||x.loai===a.p_loai)).length}));
     else if(q.t==='rpc:bc_xuat_theo_ngay')all=cfg.xnEmpty?[]:a.p_nhom==='so'?XNSO.filter(x=>a.p_loai==null||x.nhom===a.p_loai):cfg.big&&a.p_nhom==='ct'?BIGXN:cfg.xnRev&&a.p_nhom==='ngay'?XN.ngay.slice().reverse():XN[a.p_nhom];
     else if(q.t==='rpc:bc_phieu')all=PH.filter(x=>(a.p_loai==null||x.loai===a.p_loai)&&qq(x.so_pxk+' '+x.tham_chieu)&&(!a.p_tu||x.ngay_xk>=a.p_tu)&&(!a.p_den||x.ngay_xk<=a.p_den)); // whole phiếu
     else if(q.t==='rpc:bc_theo_thang')all=TM(a.p_nam);
@@ -257,6 +258,85 @@ await setVal(`${X} [data-rep=th] [name=nhom]`, 'ct');
 await qInput('th', '');
 ok('th/ct: no outer scrollbar at 1366x768', await noScroll());
 await shot('21-bc-tinhhinh-ct.png');
+
+// ===== 1c. Công trình (search drop-down) and Hạng mục (its list) beside Gom theo =====
+{
+  const T = `${X} [data-rep=th]`, ctIn = `${T} [name=ct]`, hmSel = `${T} [name=hm]`;
+  const opts = () => ev(`[...document.querySelectorAll('#bc-ct-list option')].map(o=>o.value+'|'+o.label)`);
+  const hmOpts = () => ev(`[...document.querySelector('${hmSel}').options].map(o=>o.value+'|'+o.text)`);
+  const hmOff = () => ev(`document.querySelector('${hmSel}').disabled`);
+  const toCt = async () => { await setVal(`${T} [name=nhom]`, 'ct'); await idle(); };
+  const val = s => ev(`document.querySelector(${JSON.stringify(s)}).value`);
+  const calls = f => ev(`JSON.stringify(rpcLog.filter(x=>x.f==='${f}'))`).then(JSON.parse);
+  const tongOf = () => ev(`JSON.stringify(rpcLog.filter(x=>x.f==='bc_tinh_hinh'&&x.args.p_nhom==='tong').slice(-1)[0])`).then(JSON.parse);
+  ok('Công trình / Hạng mục: labelled, between Gom theo and Tìm; the input is bound to a datalist', await ev(`(()=>{const t=document.querySelector('${T}'),c=t.querySelector('[name=ct]'),h=t.querySelector('[name=hm]'),n=t.querySelector('[name=nhom]'),q=t.querySelector('[name=q]');
+    return c.labels[0].querySelector('span').textContent==='Công trình'&&h.labels[0].querySelector('span').textContent==='Hạng mục'&&c.getAttribute('list')==='bc-ct-list'&&!!document.getElementById('bc-ct-list')&&c.labels[0].classList.contains('f')&&h.labels[0].classList.contains('f')&&
+      !!(n.compareDocumentPosition(c.labels[0])&4)&&!!(c.labels[0].compareDocumentPosition(h.labels[0])&4)&&!!(h.labels[0].compareDocumentPosition(q)&4)})()`));
+  ok('datalist filled from the Công trình call with the Sổ filter (GCN): "Mã CT — Tên CT", no null Mã CT', JSON.stringify(await opts()) === JSON.stringify(['CT-01|CT-01 — Nhà xưởng 1', 'CT-010|CT-010 — Kho 10', 'CT-02|CT-02 — Nhà xưởng 2', 'CT-03|CT-03 — Nhà xưởng 3']), await opts());
+  ok('empty input, Hạng mục disabled with only "Tất cả hạng mục" until a công trình is picked', (await val(ctIn)) === '' && await hmOff() && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục"]', await hmOpts());
+  let n0 = (await calls('bc_hang_muc')).length;
+  await sel('#bc-loai', '');
+  const ctc = (await calls('bc_tinh_hinh')).filter(x => x.args.p_nhom === 'ct' && x.args.p_loai === null && x.args.p_q === '' && x.args.p_chi_con === false && x.args.p_ma_ct === null);
+  ok('a Sổ change loads the list again (p_loai null, Tất cả): 6 công trình', ctc.length > 0 && (await opts()).length === 6 && (await opts()).includes('CT-D1|CT-D1 — Kho DC'), await opts());
+  n0 = (await calls('bc_hang_muc')).length;
+  await setVal(ctIn, 'CT-01'); await idle();
+  a = await last('bc_tinh_hinh');
+  ok('picking a công trình = Chi tiết: p_ma_ct exact, Gom theo Chi tiết Mã STT, chip, input keeps the Mã CT', a.args.p_nhom === 'stt' && a.args.p_ma_ct === 'CT-01' && a.args.p_loai === null && !('p_hang_muc' in a.args) &&
+    (await val(`${T} [name=nhom]`)) === 'stt' && (await chip()) === 'Công trình: CT-01 ×' && (await val(ctIn)) === 'CT-01' && (await nrows()) === 43, [a.args, await chip(), await nrows()]);
+  const hc = await calls('bc_hang_muc');
+  ok('Hạng mục list asked for exactly that công trình and Sổ; enabled, sorted, first "Tất cả hạng mục"', hc.length === n0 + 1 && JSON.stringify(hc.at(-1).args) === '{"p_loai":null,"p_ma_ct":"CT-01"}' && !(await hmOff()) &&
+    JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Dầm|Dầm","Kèo|Kèo"]', [hc.at(-1), await hmOpts()]);
+  await setVal(hmSel, 'Dầm'); await idle();
+  a = await last('bc_tinh_hinh'); let tg2 = await tongOf();
+  ok('picking a hạng mục sends p_hang_muc to the Mã STT call and the totals call; rows, status and KPI follow', a.args.p_hang_muc === 'Dầm' && a.args.p_ma_ct === 'CT-01' && tg2.args.p_hang_muc === 'Dầm' && (await nrows()) === 2 &&
+    (await ev(`[...document.querySelectorAll('${X} tbody tr')].every(tr=>tr.cells[3].textContent==='Dầm')`)) && (await status()) === '2 Mã STT của công trình CT-01, hạng mục Dầm.' &&
+    JSON.stringify(await foot()).includes('"1.000"') && (await ev(`document.querySelector('${X} .bc-kpi dd').innerText.replace(/\\s+/g,'')`)).startsWith('1.000'), [a.args, await status(), await foot()]);
+  await setVal(hmSel, ''); await idle();
+  a = await last('bc_tinh_hinh');
+  ok('"Tất cả hạng mục" sends no p_hang_muc', !('p_hang_muc' in a.args) && (await nrows()) === 43, a.args);
+  await setVal(hmSel, 'Dầm'); await idle();
+  await setVal(ctIn, 'CT-02'); await idle();
+  a = await last('bc_tinh_hinh'); tg2 = await tongOf();
+  ok('another công trình resets the hạng mục (the list is the new one)', a.args.p_ma_ct === 'CT-02' && !('p_hang_muc' in a.args) && !('p_hang_muc' in tg2.args) && (await val(hmSel)) === '' && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Kèo|Kèo"]', [a.args, await hmOpts()]);
+  await setVal(ctIn, 'CT-01'); await idle(); await setVal(hmSel, 'Dầm'); await idle();
+  await sel('#bc-loai', 'GCN');
+  a = await last('bc_tinh_hinh');
+  ok('a Sổ change reloads both lists and drops a hạng mục that no longer exists (Dầm is XCT only)', a.args.p_loai === 'GCN' && a.args.p_ma_ct === 'CT-01' && !('p_hang_muc' in a.args) && (await val(hmSel)) === '' && (await nrows()) === 41 &&
+    JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Kèo|Kèo"]' && (await opts()).length === 4, [a.args, await hmOpts(), await nrows()]);
+  await setVal(hmSel, 'Kèo'); await idle();
+  ok('a hạng mục that still exists after a Sổ change is kept', (await last('bc_tinh_hinh')).args.p_hang_muc === 'Kèo' && (await val(hmSel)) === 'Kèo');
+  await sel('#bc-loai', 'XCT');
+  a = await last('bc_tinh_hinh');
+  ok('...and one that is gone in the new Sổ is not sent (Kèo is GCN only)', a.args.p_loai === 'XCT' && a.args.p_ma_ct === 'CT-01' && !('p_hang_muc' in a.args) && (await val(hmSel)) === '' && (await nrows()) === 2, a.args);
+  await sel('#bc-loai', 'GCN');
+  await setVal(ctIn, 'zz-không-có'); await idle();
+  ok('text that is no công trình of this Sổ: nothing is asked, the input goes back to the shown Mã CT', (await val(ctIn)) === 'CT-01' && (await last('bc_tinh_hinh')).args.p_ma_ct === 'CT-01' && (await chip()) === 'Công trình: CT-01 ×');
+  const nb = await nrpc();
+  await setVal(ctIn, 'CT-01'); await idle();
+  ok('the same công trình again asks nothing', (await nrpc()) === nb);
+  await setVal(hmSel, 'Kèo'); await idle();
+  await setVal(ctIn, ''); await idle();
+  a = await last('bc_tinh_hinh'); tg2 = await tongOf();
+  ok('clearing the input = the chip ×: p_ma_ct null (page + totals), no hạng mục, Hạng mục disabled, Chi tiết Mã STT stays', a.args.p_ma_ct === null && !('p_hang_muc' in a.args) && tg2.args.p_ma_ct === null && (await chip()) === null &&
+    await hmOff() && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục"]' && (await val(`${T} [name=nhom]`)) === 'stt' && (await nrows()) === 50, [a.args, await chip()]);
+  // Chi tiết, a bar and the chip keep the input in sync
+  await toCt();
+  ok('Gom theo Công trình: input empty, Hạng mục disabled', (await val(ctIn)) === '' && await hmOff());
+  await click(`${X} tbody tr:nth-child(3) [data-act=ct]`); await idle();
+  ok('Chi tiết fills the input with the Mã CT and the Hạng mục list', (await val(ctIn)) === 'CT-02' && !(await hmOff()) && JSON.stringify(await hmOpts()) === '["|Tất cả hạng mục","Kèo|Kèo"]', await val(ctIn));
+  await setVal(hmSel, 'Kèo'); await idle();
+  await click(`${X} [data-act=unct]`); await idle();
+  ok('the chip × empties the input and resets Hạng mục', (await val(ctIn)) === '' && await hmOff() && !('p_hang_muc' in (await last('bc_tinh_hinh')).args));
+  await toCt();
+  await ev(`document.querySelectorAll('${X} .hb .row')[1].click()`); await idle();
+  ok('a chart bar (Chi tiết) fills the input too', (await val(ctIn)) === 'CT-02' && (await chip()) === 'Công trình: CT-02 ×');
+  await setVal(hmSel, 'Kèo'); await idle();
+  await setVal(`${T} [name=nhom]`, 'so'); await idle();
+  ok('Gom theo Sổ: input empty, no hạng mục, Hạng mục disabled', (await val(ctIn)) === '' && await hmOff() && !('p_hang_muc' in (await last('bc_tinh_hinh')).args) && (await last('bc_tinh_hinh')).args.p_ma_ct === null);
+  await setVal(`${T} [name=nhom]`, 'stt'); await idle();
+  ok('...and it stays empty when going back to Chi tiết Mã STT', (await val(ctIn)) === '' && await hmOff() && (await last('bc_tinh_hinh')).args.p_ma_ct === null);
+  await toCt();
+}
 
 // ===== 2. Xuất kho theo khoảng ngày =====
 await pick('xn');
@@ -638,7 +718,7 @@ ok('1366 tm: no outer scrollbar', await noScroll());
 // ===== viewports: every report, no outer scrollbar; Tình hình keeps enough table rows =====
 await click('#tab-baocao'); await idle();
 const views = [['th', 'nhom', 'ct'], ['th', 'nhom', 'so'], ['th', 'nhom', 'stt'], ['xn', 'nhom', 'ct'], ['xn', 'nhom', 'lhx'], ['xn', 'nhom', 'ngay'], ['xn', 'nhom', 'so'], ['ph'], ['tm']];
-for (const [w, h, mobile, minCt] of [[1366, 768, false, 6], [1366, 657, false, 5], [1280, 609, false, 4.9], [390, 780, true, 4], [360, 640, true, 2.5]]) {
+for (const [w, h, mobile, minCt] of [[1366, 768, false, 6], [1366, 657, false, 5], [1280, 609, false, 4.9], [390, 780, true, 4], [360, 640, true, 2.3]]) {
   await vp({ width: w, height: h, deviceScaleFactor: 1, mobile }); await idle();
   await ev(`cfg.big=true`);
   const bad = [];

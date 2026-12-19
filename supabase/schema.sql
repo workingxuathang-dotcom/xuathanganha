@@ -1334,9 +1334,11 @@ begin
 end $$;
 select private.bc_tinh_lai(); -- 021b
 
--- 'ct' / 'so' / 'tong' without a search text come from bc_ct; 'stt' rows and searches still read the lines.
-create or replace function public.bc_tinh_hinh(p_loai text default null, p_nhom text default 'ct', p_q text default null,
-                                               p_chi_con boolean default false, p_ma_ct text default null)
+-- 'ct' / 'so' / 'tong' without a search text and without a hạng mục come from bc_ct; 'stt' rows and searches still read the lines (023: p_hang_muc).
+-- The 5-argument function (earlier in this file) is dropped first: with a 6th argument that has a default, a 5-argument call would be ambiguous.
+drop function if exists public.bc_tinh_hinh(text, text, text, boolean, text);
+create function public.bc_tinh_hinh(p_loai text default null, p_nhom text default 'ct', p_q text default null,
+                                    p_chi_con boolean default false, p_ma_ct text default null, p_hang_muc text default null)
 returns table (
   loai text, ma_ct text, ten_ct text, hang_muc text, ma_stt text, ten_mat_hang text, quy_cach text, dvt text,
   so_dong bigint, sl_lenh numeric, sl_bg numeric, sl_xuat numeric, sl_con numeric,
@@ -1353,7 +1355,8 @@ begin
     return;
   end if;
 
-  if p_nhom <> 'stt' and coalesce(p_q, '') = '' then
+  -- 'ct' / 'so' / 'tong' without a search text and without a hạng mục come from bc_ct (it has no hạng mục).
+  if p_nhom <> 'stt' and coalesce(p_q, '') = '' and p_hang_muc is null then
     return query
     with c as (
       select * from private.bc_ct b
@@ -1380,21 +1383,41 @@ begin
     return;
   end if;
 
+  -- With p_ma_ct or p_hang_muc: the Bàn giao / Xuất kho lines of each Lệnh SX line that passes the filters are counted one by one
+  -- (index on loai, ma_stt), so the cost follows the công trình, not the whole tables. Without them (all lines, or only a search text)
+  -- the two tables are counted once, grouped, as before: that is faster when most lines are read. Same numbers either way.
+  -- The branch that does not apply has a false one-time filter, so it is not run.
   return query
   with s as (
     select l.loai, l.ma_ct, l.ten_ct, l.hang_muc, l.ma_stt, l.ten_mat_hang, l.quy_cach, l.dvt,
            coalesce(l.so_luong, 0) as sl_lenh,
-           coalesce(l.so_luong, 0) * coalesce(b.n, 0) as sl_bg,
-           coalesce(l.so_luong, 0) * coalesce(x.n, 0) as sl_xuat,
+           coalesce(l.so_luong, 0) * b.n as sl_bg,
+           coalesce(l.so_luong, 0) * x.n as sl_xuat,
            coalesce(l.so_luong, 0) * coalesce(l.trong_luong_rieng, 0) as kl_lenh,
-           coalesce(l.so_luong, 0) * coalesce(l.trong_luong_rieng, 0) * coalesce(x.n, 0) as kl_xuat
+           coalesce(l.so_luong, 0) * coalesce(l.trong_luong_rieng, 0) * x.n as kl_xuat
+    from public.lenh_sx l
+    cross join lateral (select count(*) as n from public.ban_giao bb where bb.loai = l.loai and bb.ma_stt = l.ma_stt) b
+    cross join lateral (select count(*) as n from public.xuat_kho xx where xx.loai = l.loai and xx.ma_stt = l.ma_stt) x
+    where (p_ma_ct is not null or p_hang_muc is not null)
+      and (p_loai is null or l.loai = p_loai)
+      and (p_ma_ct is null or l.ma_ct = p_ma_ct)
+      and (p_hang_muc is null or l.hang_muc = p_hang_muc)
+      and (coalesce(p_q, '') = '' or concat_ws(' ', l.ma_ct, l.ten_ct, l.hang_muc, l.ma_stt, l.ten_mat_hang) ilike '%' || p_q || '%')
+      and (not p_chi_con or coalesce(l.so_luong, 0) * (1 - x.n) > 0)
+    union all
+    select l.loai, l.ma_ct, l.ten_ct, l.hang_muc, l.ma_stt, l.ten_mat_hang, l.quy_cach, l.dvt,
+           coalesce(l.so_luong, 0),
+           coalesce(l.so_luong, 0) * coalesce(b.n, 0),
+           coalesce(l.so_luong, 0) * coalesce(x.n, 0),
+           coalesce(l.so_luong, 0) * coalesce(l.trong_luong_rieng, 0),
+           coalesce(l.so_luong, 0) * coalesce(l.trong_luong_rieng, 0) * coalesce(x.n, 0)
     from public.lenh_sx l
     left join (select bb.loai, bb.ma_stt, count(*) as n from public.ban_giao bb
                where p_loai is null or bb.loai = p_loai group by bb.loai, bb.ma_stt) b on b.loai = l.loai and b.ma_stt = l.ma_stt
     left join (select xx.loai, xx.ma_stt, count(*) as n from public.xuat_kho xx
                where p_loai is null or xx.loai = p_loai group by xx.loai, xx.ma_stt) x on x.loai = l.loai and x.ma_stt = l.ma_stt
-    where (p_loai is null or l.loai = p_loai)
-      and (p_ma_ct is null or l.ma_ct = p_ma_ct)
+    where p_ma_ct is null and p_hang_muc is null
+      and (p_loai is null or l.loai = p_loai)
       and (coalesce(p_q, '') = '' or concat_ws(' ', l.ma_ct, l.ten_ct, l.hang_muc, l.ma_stt, l.ten_mat_hang) ilike '%' || p_q || '%')
       and (not p_chi_con or coalesce(l.so_luong, 0) * (1 - coalesce(x.n, 0)) > 0)
   )
@@ -1419,6 +1442,17 @@ begin
   ) u
   order by u.ma_ct nulls last, u.loai, length(u.ma_stt), u.ma_stt;
 end $$;
+
+-- The hạng mục of one công trình (exact Mã CT) in the chosen sổ (null = all three), for the second drop-down.
+create or replace function public.bc_hang_muc(p_loai text default null, p_ma_ct text default null)
+returns table (hang_muc text, so_dong bigint)
+language sql stable security definer set search_path = '' as $$
+  select l.hang_muc, count(*)::bigint
+  from public.lenh_sx l
+  where (select private.my_role()) is not null and l.ma_ct = p_ma_ct and (p_loai is null or l.loai = p_loai) and coalesce(l.hang_muc, '') <> ''
+  group by l.hang_muc
+  order by l.hang_muc;
+$$;
 
 create or replace function public.bc_xuat_theo_ngay(p_loai text default null, p_tu date default null, p_den date default null, p_nhom text default 'ct')
 returns table (nhom text, ten text, so_phieu bigint, so_dong bigint, sl numeric, kl numeric)
@@ -1552,9 +1586,9 @@ language sql stable security definer set search_path = '' set work_mem = '32MB' 
   );
 $$;
 
-revoke execute on function public.bc_tinh_hinh(text, text, text, boolean, text), public.bc_xuat_theo_ngay(text, date, date, text),
+revoke execute on function public.bc_tinh_hinh(text, text, text, boolean, text, text), public.bc_hang_muc(text, text), public.bc_xuat_theo_ngay(text, date, date, text),
   public.bc_phieu(text, date, date, text), public.bc_theo_thang(text, int), public.bc_tong_quan(text, int, date) from anon, public;
-grant execute on function public.bc_tinh_hinh(text, text, text, boolean, text), public.bc_xuat_theo_ngay(text, date, date, text),
+grant execute on function public.bc_tinh_hinh(text, text, text, boolean, text, text), public.bc_hang_muc(text, text), public.bc_xuat_theo_ngay(text, date, date, text),
   public.bc_phieu(text, date, date, text), public.bc_theo_thang(text, int), public.bc_tong_quan(text, int, date) to authenticated;
 
 create extension if not exists pg_trgm with schema extensions;

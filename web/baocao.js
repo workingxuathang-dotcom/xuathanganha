@@ -32,16 +32,17 @@ const BC_ACT = { // the button column of a view
   ph: (r, i) => '<button class="btn sm" type="button" data-act="in" data-i="' + i + '" aria-label="In phiếu ' + esc(r.so_pxk) + ', sổ ' + esc(soNames(r.loai)) + '">In phiếu</button>'
 };
 // rep: report shown (kept for the browser session); rows/cols: what the table shows, read by the block copy; th/ph: paging;
-// maCt: the công trình opened with "Chi tiết" (exact Mã CT, null = all).
+// maCt: the công trình opened with "Chi tiết" or picked in the Công trình box (exact Mã CT, null = all); hangMuc: one of its hạng mục (null = all);
+// opt: which filter the Công trình list (ct) and the Hạng mục list (hm) of the Tình hình toolbar were loaded for (null = load again).
 const bc = { rep: BC_REPS[sessionStorage.getItem('bc')] ? sessionStorage.getItem('bc') : 'dash', req: 0, stale: true, rows: [], cols: [],
-  th: { page: 0, count: 0 }, ph: { page: 0, count: 0 }, maCt: null };
+  th: { page: 0, count: 0 }, ph: { page: 0, count: 0 }, maCt: null, hangMuc: null, opt: { ct: null, hm: null } };
 
 // ---------- result cache ----------
 // Every report call (one RPC with its arguments) is kept in memory for ttl ms and shared while it is still in flight, so going back to a
 // report, a Sổ switch or a year step asks the server only for what it has not got. Any database event, a save, "Tải lại" and a login
 // change call bcStale(): everything is dropped. p.at (ms) is when the data was fetched; a failed call is never kept.
 const bcCache = { m: new Map(), ttl: 300000 };
-function bcStale() { bc.stale = true; bcCache.m.clear(); bc.th.ck = bc.ph.ck = null; }
+function bcStale() { bc.stale = true; bcCache.m.clear(); bc.th.ck = bc.ph.ck = null; bc.opt.ct = bc.opt.hm = null; }
 function bcMemo(key, make) {
   const e = bcCache.m.get(key);
   if (e && Date.now() - e.at < bcCache.ttl) return e;
@@ -52,6 +53,7 @@ function bcMemo(key, make) {
   p.then(r => { if (r && r.error) drop(); }, drop);
   return p;
 }
+const bcAll = (f, a) => bcMemo(f + JSON.stringify(a), () => fetchAll(() => db.rpc(f, a)).then(data => ({ data }))); // a whole list, kept like the reports
 HOOKS.logout.push(bcStale);
 const hhmm = ms => { const d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 
@@ -69,6 +71,8 @@ function buildBc() {
     '<fieldset class="seg"><legend class="sr-only">Báo cáo</legend>' + Object.keys(BC_REPS).map(k => '<label><input type="radio" name="bc" value="' + k + '"' +
       (k === bc.rep ? ' checked' : '') + '><span>' + BC_REPS[k] + '</span></label>').join('') + '</fieldset>' +
     '<div class="toolbar" data-rep="th">' + gom([['ct', 'Công trình'], ['stt', 'Chi tiết Mã STT'], ['so', 'Sổ']]) +
+      '<label class="f"><span>Công trình</span><input type="text" name="ct" list="bc-ct-list" autocomplete="off" placeholder="Công trình: gõ để tìm"></label><datalist id="bc-ct-list"></datalist>' +
+      '<label class="f"><span>Hạng mục</span><select name="hm" disabled><option value="">Tất cả hạng mục</option></select></label>' +
       search('Mã CT, Tên CT, Hạng mục, Mã STT, Tên mặt hàng') + '<button class="btn chip" type="button" data-act="unct" title="Bỏ lọc công trình" hidden></button>' +
       '<label class="chk"><input type="checkbox" name="con">Chỉ dòng còn hàng chưa xuất</label>' + reload + PAGER + '</div>' +
     '<div class="toolbar" data-rep="xn">' + dates(t.slice(0, 8) + '01', t) + gom([['ct', 'Công trình'], ['lhx', 'Loại hình xuất'], ['ngay', 'Ngày'], ['so', 'Sổ']]) + reload + '</div>' +
@@ -100,6 +104,8 @@ function buildBc() {
     const el = e.target;
     if (el.name === 'q' || el.classList.contains('pagego')) return; // handled on input / by wirePager
     if (el.name === 'bc') { bc.rep = el.value; sessionStorage.setItem('bc', el.value); showRep(); }
+    else if (el.name === 'ct') return thPick(el.value);
+    else if (el.name === 'hm') { bc.hangMuc = el.value || null; bc.th.page = 0; }
     else if (el.name === 'loai') { bc.th.page = bc.ph.page = 0; bcColour(); } // both paged reports now show another set
     else if (bc[bc.rep]) bc[bc.rep].page = 0;
     loadBc();
@@ -121,13 +127,56 @@ function buildBc() {
       const el = bar('th');
       $('[name=nhom]', el).value = 'stt';
       bc.maCt = r.ma_ct;
+      bc.hangMuc = null;
       bc.th.page = 0;
       loadBc();
       $('.table-wrap', p).focus();
-    } else if (act === 'unct') { bc.maCt = null; bc.th.page = 0; loadBc(); $('[name=q]', el).focus(); }
+    } else if (act === 'unct') { bc.maCt = null; bc.hangMuc = null; bc.th.page = 0; loadBc(); $('[name=q]', el).focus(); }
     else if (act === 'in') openPhieu(r.so_pxk, r.loai);
   });
   showRep();
+}
+
+// The Công trình box: a listed Mã CT = "Chi tiết" of it (Chi tiết Mã STT); empty = the chip "×"; any other text goes back to what is shown.
+function thPick(text) {
+  const el = $('.toolbar[data-rep=th]', $('#panel-baocao')), ci = $('[name=ct]', el), v = text.trim();
+  const o = v && [...$$('#bc-ct-list option')].find(x => x.value === v || x.label === v);
+  ci.value = o ? o.value : v ? bc.maCt ?? '' : '';
+  if (v && !o || (o ? o.value : null) === bc.maCt) return; // not a công trình of this Sổ, or the one already shown: nothing to ask
+  if (o) $('[name=nhom]', el).value = 'stt';
+  bc.maCt = o ? o.value : null;
+  bc.hangMuc = null;
+  bc.th.page = 0;
+  loadBc();
+}
+
+// Tình hình: the Công trình list (the Sổ filter only) and the Hạng mục list (of the picked công trình in that Sổ). Each is asked once per
+// filter (bc.opt says which; bcMemo keeps the answers). A failed call leaves the list as it was and is tried again at the next load.
+// Returns when both are ready (only needed to check a picked hạng mục before the report asks for it).
+function thLists(el, loai) {
+  const o = bc.opt, ck = String(loai), hk = bc.maCt == null ? '' : ck + '|' + bc.maCt, wait = [], hs = $('[name=hm]', el), none = '<option value="">Tất cả hạng mục</option>';
+  if (o.ct !== ck) {
+    o.ct = ck;
+    wait.push(bcAll('bc_tinh_hinh', { p_loai: loai, p_nhom: 'ct', p_q: '', p_chi_con: false, p_ma_ct: null }).then(r => {
+      if (o.ct !== ck) return;
+      if (r.error) return void (o.ct = null);
+      $('#bc-ct-list').innerHTML = r.data.filter(x => x.ma_ct != null).map(x => '<option value="' + esc(x.ma_ct) + '" label="' + esc(x.ma_ct + (x.ten_ct ? ' — ' + x.ten_ct : '')) + '"></option>').join('');
+    }, () => { if (o.ct === ck) o.ct = null; }));
+  }
+  if (!hk) { o.hm = ''; bc.hangMuc = null; hs.innerHTML = none; }
+  else if (o.hm !== hk) {
+    o.hm = hk;
+    hs.innerHTML = none;
+    wait.push(bcAll('bc_hang_muc', { p_loai: loai, p_ma_ct: bc.maCt }).then(r => {
+      if (o.hm !== hk) return;
+      if (r.error) return void (o.hm = null);
+      if (bc.hangMuc != null && !r.data.some(x => x.hang_muc === bc.hangMuc)) bc.hangMuc = null; // gone in this Sổ
+      hs.innerHTML = none + r.data.map(x => '<option value="' + esc(x.hang_muc) + '">' + esc(x.hang_muc) + '</option>').join('');
+      hs.value = bc.hangMuc ?? '';
+    }, () => { if (o.hm === hk) o.hm = null; }));
+  }
+  hs.disabled = !hk;
+  return Promise.all(wait);
 }
 
 function showRep() {
@@ -166,7 +215,7 @@ async function loadBc(keep) { // keep: a pager step, the row count of the same l
   const val = n => $('[name=' + n + ']', el).value.trim(), loai = $('#bc-loai', p).value || null, req = ++bc.req; // null = all sổ
   bc.stale = false;
   const bad = msg => { st.className = 'status error'; st.textContent = msg; clearBc(el); };
-  const all = (f, a) => bcMemo(f + JSON.stringify(a), () => fetchAll(() => db.rpc(f, a)).then(data => ({ data })));
+  const all = bcAll;
   // The exact count is asked on page 1, when the list changed and on the last page; a pager step reuses the last one (s.ck says which list it is for).
   const page = (f, a, s) => {
     const k = f + JSON.stringify(a), pages = Math.ceil(s.count / PAGE), exact = !(keep && s.page > 0 && s.page < pages - 1 && s.ck === k);
@@ -194,8 +243,14 @@ async function loadBc(keep) { // keep: a pager step, the row count of the same l
   }
   if (rep === 'th') {
     view = val('nhom');
-    if (view !== 'stt') bc.maCt = null; // back to Công trình / Sổ: the drill-down filter ends
+    if (view !== 'stt') bc.maCt = null; // back to Công trình / Sổ: the drill-down filter ends, and its hạng mục with it
+    const lists = thLists(el, loai);
+    if (bc.hangMuc != null) { await lists; if (req !== bc.req) return; } // a Sổ change: is the hạng mục still there?
+    const ci = $('[name=ct]', el);
+    if (document.activeElement !== ci) ci.value = bc.maCt ?? ''; // Chi tiết, a chart bar and the chip keep the box in step
+    $('[name=hm]', el).value = bc.hangMuc ?? '';
     const a = { p_loai: loai, p_nhom: view, p_q: q, p_chi_con: $('[name=con]', el).checked, p_ma_ct: bc.maCt };
+    if (bc.hangMuc != null) a.p_hang_muc = bc.hangMuc; // only when picked: an older database has no such argument
     const chip = $('[data-act=unct]', el);
     chip.hidden = bc.maCt == null;
     if (bc.maCt != null) {
@@ -236,7 +291,7 @@ async function loadBc(keep) { // keep: a pager step, the row count of the same l
   if (pg) { if (r.count != null || pg.page === 0) { pg.count = r.count || 0; pg.ck = pg.next; } showPager(el, pg); }
   st.textContent = !rows.length ? 'Không có dữ liệu.'
     : rep === 'tm' ? 'Năm ' + nam + (tot.so_dong ? '.' : ': chưa có dòng xuất kho nào.')
-    : (pg ? pg.count : rows.length).toLocaleString('vi-VN') + ' ' + BC_UNIT[view] + (view === 'stt' && bc.maCt != null ? ' của công trình ' + bc.maCt : '') +
+    : (pg ? pg.count : rows.length).toLocaleString('vi-VN') + ' ' + BC_UNIT[view] + (view === 'stt' && bc.maCt != null ? ' của công trình ' + bc.maCt + (bc.hangMuc != null ? ', hạng mục ' + bc.hangMuc : '') : '') +
       (q ? ' khớp tìm kiếm' : '') + (rep === 'ph' ? ', mới nhất ở trên.' : '.');
   const at = Math.min(call.at, tong ? tong.at : Infinity);
   if (Date.now() - at > 60000) st.textContent += ' Số liệu lúc ' + hhmm(at) + '.'; // from memory: say how old
